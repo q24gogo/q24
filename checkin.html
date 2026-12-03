@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.18</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.19</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -659,6 +659,7 @@ const Remote=(()=>{
    const id=Object.keys(visits.open).find(k=>visits.open[k].key===cmd.key);
    if(id){const v=visits.open[id];undoVisit(id);res={ok:true,visit:v};toast('관리자 입실 취소 · '+(v.nick||v.name)+' 님')}else res={ok:false,reason:'입실 기록 없음'};
   }else if(cmd.type==='sync'){pushState();pushMembers();res={ok:true}}
+  else if(cmd.type==='suggReply'||cmd.type==='suggDone'){res=window.MG?.suggCmd?window.MG.suggCmd(cmd):{ok:false,reason:'회원 웹 꺼짐'}}
   else if(cmd.type==='restore'){const v=cmd.visit||{};if(!v.id||!members.some(m=>m.id===v.id))res={ok:false,reason:'등록 회원 아님'};else if(visits.open[v.id])res={ok:false,reason:'이미 입실 중'};else{visits.open[v.id]={...v,restoredAt:Date.now()};saveVisits();renderMembers();renderInCount();event({type:'restore',visit:visits.open[v.id]});res={ok:true,visit:visits.open[v.id]};toast('관리자 입실 되살리기 · '+(v.nick||v.name)+' 님')}}
   else if(cmd.type==='checkin'){   // 🧪 임시: 관리자 강제 입실 (테스트용)
    if(!members.some(m=>m.id===cmd.memberId))res={ok:false,reason:'등록 회원 아님'};
@@ -792,7 +793,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.18',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.19',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2296,6 +2297,41 @@ const MemberGate=(()=>{
   const base=Math.max(0,parseInt(ledger?.abase?.[id]?.days)||0);   // 관리자가 넣은 기존(시스템 이전) 출석 일수
   return{month:arr.filter(d=>d.startsWith(mon)).length,total:arr.length+base,streak};
  }
+ /* ===== 의견수렴 (투표) =====
+  투표 내용(질문·보기·종료 조건)은 업주 웹이 mcfg.polls 로 내려줌 · 누가 무엇을 골랐는지는 인식기에만 (두 번 투표 막기용)
+  업주 웹에는 <base>/polls 로 숫자만 (비공개 투표) */
+ const POLL_K='q24Polls',SUGG_K='q24Sugg';
+ let votes=(()=>{try{return JSON.parse(store.get(POLL_K))||{}}catch{return {}}})();
+ let suggs=(()=>{try{return JSON.parse(store.get(SUGG_K))||[]}catch{return []}})();
+ const saveVotes=()=>store.set(POLL_K,JSON.stringify(votes)),saveSugg=()=>store.set(SUGG_K,JSON.stringify(suggs));
+ const livePolls=()=>Object.values(mcfg?.polls||{}).filter(p=>p&&p.id&&!p.deleted);
+ function pollStat(p){
+  const r=votes[p.id]||{v:{}},n=Object.keys(r.v||{}).length,counts=(p.opts||[]).map((_,i)=>Object.values(r.v||{}).filter(a=>(a||[]).includes(i)).length);
+  const byDate=(p.mode==='date'||p.mode==='both')&&p.until&&ymdL(Date.now())>p.until,byMin=(p.mode==='min'||p.mode==='both')&&(+p.min||0)>0&&n>=+p.min;
+  const forced=!!p.closedAt&&!((p.reopenAt||0)>(p.closedAt||0));
+  const closed=forced||byDate||byMin,why=forced?'업주가 종료':byMin?'최소 인원 '+p.min+'명 채움':byDate?'종료일 지남':'';
+  if(closed&&!r.closedAt){r.closedAt=Date.now();votes[p.id]={...r,v:r.v||{}};saveVotes()}else if(!closed&&r.closedAt){delete r.closedAt;saveVotes()}
+  return{n,counts,closed,why,closedAt:closed?(votes[p.id]?.closedAt||Date.now()):0};
+ }
+ async function pubSealed(sub,obj){const {client,online,base}=R();if(!client||!online||!base)return;try{client.publish(base+'/'+sub,await Remote._seal({...obj,at:Date.now()}),{qos:1,retain:true})}catch{}}
+ let pollT=null;function pubPolls(){clearTimeout(pollT);pollT=setTimeout(()=>{const out={};for(const p of livePolls())out[p.id]=pollStat(p);pubSealed('polls',{type:'polls',polls:out})},600)}
+ let suggT=null;function pubSugg(){clearTimeout(suggT);suggT=setTimeout(()=>pubSealed('sugg',{type:'sugg',list:suggs.slice(-300)}),600)}
+ setInterval(()=>{if(livePolls().length)pubPolls()},5*60000);   // 종료일 지남 반영
+ function pollsFor(id){
+  return livePolls().map(p=>{const s=pollStat(p);if(s.closed&&p.hidden)return null;const mine=votes[p.id]?.v?.[id]||null;
+   return{id:p.id,title:p.title,desc:p.desc||'',opts:p.opts||[],multi:!!p.multi,mode:p.mode,until:p.until||'',min:+p.min||0,at:p.at||0,n:s.n,closed:s.closed,why:s.why,closedAt:s.closedAt,mine,counts:s.closed?s.counts:null}}).filter(Boolean).sort((a,b)=>(a.closed-b.closed)||(b.at-a.at)).slice(0,10);
+ }
+ function suggFor(id){return suggs.filter(x=>x.memberId===id&&!x.del).slice(-20).reverse().map(x=>({id:x.id,at:x.at,done:!!x.done,msgs:x.msgs.map(g=>({f:g.f,t:g.t,at:g.at}))}))}
+ function homeOf(m){return{polls:pollsFor(m.id),sugg:suggFor(m.id)}}
+ function notifyMember(memberId,title,message){const u=Object.values(acc.users).find(x=>x.memberId===memberId);if(u?.topic)try{Ntfy.sendTo(u.topic,{title,message,tags:['speech_balloon']})}catch{}}
+ /* 업주 웹 → 건의 회신 · 완료 */
+ function suggCmd(cmd){
+  const x=suggs.find(s=>s.id===cmd.id);if(!x)return{ok:false,reason:'건의를 찾을 수 없음'};
+  if(cmd.type==='suggReply'){const t=String(cmd.text||'').trim().slice(0,2000);if(!t)return{ok:false,reason:'내용 없음'};x.msgs.push({f:'o',t,at:Date.now(),by:cmd.by||'관리자'});x.done=false;saveSugg();pubSugg();
+   notifyMember(x.memberId,storeInfo().name+' · 건의 답변','건의사항에 매장 답변이 왔습니다. 회원 웹 홈에서 확인해 주세요.');return{ok:true}}
+  if(cmd.type==='suggDone'){x.done=!!cmd.done;saveSugg();pubSugg();return{ok:true}}
+  return{ok:false,reason:'모르는 명령'};
+ }
  const dispOf=id=>board?.disp?.[id]||String(members.find(m=>m.id===id)?.nick||'').trim()||'GUEST';
  function whereOf(id){
   if(!visits.open[id])return null;
@@ -2314,8 +2350,7 @@ const MemberGate=(()=>{
  /* ----- 공개 정보 (닉네임만) ----- */
  function summary(){
   const nos=(board?.layout&&board.layout.length?board.layout:Object.keys(board?.tables||{}).map(Number)).slice().sort((a,b)=>a-b);
-  const tn=(()=>{const a=mcfg?.tn||{},b=board?.tn||{};return((b.at||0)>(a.at||0)?b.names:a.names)||{}})();
-  const tables=nos.map(no=>{const t=board?.tables?.[no],ps=t?.players||[];return{no,name:String(tn[no]||'').trim(),busy:ps.length>0,since:ps.length?t.since||0:0,team:t?.type||'p',practice:!!t?.practice,names:ps.map(dispOf)}});
+  const tables=nos.map(no=>{const t=board?.tables?.[no],ps=t?.players||[];return{no,busy:ps.length>0,since:ps.length?t.since||0:0,team:t?.type||'p',practice:!!t?.practice,names:ps.map(dispOf)}});
   const used=new Set();for(const t of Object.values(board?.tables||{}))for(const id of t.players||[])used.add(id);
   const groups=(board?.groups||[]).map(g=>{for(const id of g.members||[])used.add(id);return{type:g.type||'p',names:(g.members||[]).map(dispOf)}});
   const ids=Object.keys(visits.open);
@@ -2409,7 +2444,33 @@ const MemberGate=(()=>{
   const m=members.find(x=>x.id===u.memberId);if(!m)return E('회원 정보가 없습니다. 매장에 문의해 주세요.');
   const v=visits.open[m.id];
   switch(q.op){
-   case 'me':return{ok:true,me:me(u)};
+   case 'me':return{ok:true,me:me(u),home:homeOf(m)};
+   case 'vote':{
+    const p=livePolls().find(x=>x.id===q.id);if(!p)return E('투표를 찾을 수 없습니다.');const s=pollStat(p);if(s.closed)return E('이미 끝난 투표입니다.');
+    if(u.test)return E('테스트 계정은 투표할 수 없습니다.');
+    let ch=[...new Set((Array.isArray(q.choice)?q.choice:[q.choice]).map(Number).filter(i=>Number.isInteger(i)&&i>=0&&i<(p.opts||[]).length))];
+    if(!ch.length)return E('보기를 골라 주세요.');if(!p.multi)ch=ch.slice(0,1);
+    const r=votes[p.id]=votes[p.id]||{v:{}};r.v=r.v||{};if(r.v[m.id])return E('이미 투표했습니다.');
+    r.v[m.id]=ch;saveVotes();const s2=pollStat(p);pubPolls();
+    return{ok:true,msg:s2.closed?'투표했습니다. 투표가 마감되어 결과가 공개됩니다.':'투표했습니다. 감사합니다!',me:me(u),home:homeOf(m)};
+   }
+   case 'suggNew':{
+    const t=String(q.text||'').trim().slice(0,1000);if(t.length<2)return E('건의 내용을 적어 주세요.');
+    const today=suggs.filter(x=>x.memberId===m.id&&now-x.at<864e5).length;if(today>=5)return E('건의는 하루 5건까지 올릴 수 있습니다.');
+    suggs.push({id:'S'+now.toString(36)+Math.random().toString(36).slice(2,5),memberId:m.id,nick:dn(m),at:now,msgs:[{f:'m',t,at:now}],done:false});
+    if(suggs.length>500)suggs=suggs.slice(-500);saveSugg();pubSugg();try{Remote.event({type:'sugg',visit:memberInfo(m),text:t.slice(0,60)})}catch{}
+    return{ok:true,msg:'건의사항을 보냈습니다. 매장에서 확인 후 답변 드립니다.',home:homeOf(m)};
+   }
+   case 'suggMsg':{
+    const x=suggs.find(s=>s.id===q.id&&s.memberId===m.id&&!s.del);if(!x)return E('건의를 찾을 수 없습니다.');
+    const t=String(q.text||'').trim().slice(0,1000);if(t.length<1)return E('내용을 적어 주세요.');
+    x.msgs.push({f:'m',t,at:now});x.done=false;saveSugg();pubSugg();try{Remote.event({type:'sugg',visit:memberInfo(m),text:t.slice(0,60)})}catch{}
+    return{ok:true,msg:'보냈습니다.',home:homeOf(m)};
+   }
+   case 'suggRead':{
+    const x=suggs.find(s=>s.id===q.id&&s.memberId===m.id);if(x){let ch=false;for(const g of x.msgs)if(g.f==='o'&&!g.read){g.read=now;ch=true}if(ch){saveSugg();pubSugg()}}
+    return{ok:true};
+   }
    case 'enter':{
     const geoOn=mcfg.geo?.on!==false,hasPos=ownCfg()&&String(mcfg.geo?.lat??'').trim()!==''&&String(mcfg.geo?.lng??'').trim()!=='';
     if(geoOn){
@@ -2451,10 +2512,19 @@ const MemberGate=(()=>{
     saveAcc();return{ok:true,msg:'비밀번호를 바꿨습니다.'};
    }
    case 'profile':{
-    const f={};const pf=q.fields||{};
+    const f={};const pf=q.fields||{};let hqNote='';
+    if('nick' in pf){const nk=String(pf.nick||'').trim();
+     if(nk&&nk.toLowerCase()!==dn(m).toLowerCase()){
+      const taken=x=>members.some(o=>o.id!==m.id&&dn(o).toLowerCase()===x.toLowerCase());
+      const sug=()=>{const out=[];for(let i=0;i<60&&out.length<3;i++){const c=nk+(10+Math.floor(Math.random()*90));if(!taken(c)&&!out.includes(c))out.push(c)}return out};
+      if(taken(nk))return E('이 매장에 같은 닉네임 "'+nk+'"이(가) 있습니다.\n예: '+sug().join(', ')+' 처럼 다른 이름을 써 주세요.');
+      let hq=null;try{if(HQ.configured())hq=await Promise.race([HQ.req('nickCheck',{nick:nk,phone:m.phone||''},6000),new Promise(r=>setTimeout(()=>r(null),6500))])}catch{hq=null}
+      if(hq?.taken)return E('다른 Q24 매장(본사 회원)에 같은 닉네임 "'+nk+'"이(가) 있습니다.\n예: '+((hq.suggest||[]).length?hq.suggest.join(', '):nk+'49')+' 처럼 다른 이름을 써 주세요.');
+      if(!hq?.ok&&HQ.configured())hqNote=' (본사 닉네임 확인은 연결되면 다시 합니다)';
+     }}
     if('nick' in pf)f.nick=pf.nick;if('phone' in pf)f.phone=pf.phone;if('handi3' in pf)f.handi3=pf.handi3;if('handi4' in pf)f.handi4=pf.handi4;
     const r=await window.adminMember({type:'memberEdit',memberId:m.id,fields:f});
-    if(!r.ok)return E(r.reason||'저장하지 못했습니다.');return{ok:true,msg:'내 정보를 저장했습니다.',me:me(u)};
+    if(!r.ok)return E(r.reason||'저장하지 못했습니다.');return{ok:true,msg:'내 정보를 저장했습니다.'+hqNote,me:me(u)};
    }
    case 'logout':delete acc.tokens[q.token];saveAcc();return{ok:true};
   }
@@ -2484,10 +2554,10 @@ const MemberGate=(()=>{
   else if(sub==='mcfg'&&o?.type==='mcfg'){
    if(o.site&&String(o.site).trim()!==siteNow())return;   // 다른 매장용 설정은 무시
    if(mcfg&&mcfg._site===siteNow()&&(o.at||0)<(mcfg.at||0))return;
-   mcfg={...o,_site:siteNow()};store.set(MC_K,JSON.stringify(mcfg));dirSent='';publishDir();schedulePub();noticePush();
+   mcfg={...o,_site:siteNow()};store.set(MC_K,JSON.stringify(mcfg));dirSent='';publishDir();schedulePub();noticePush();pubPolls();
   }
  }
- function onConnect(){if(mcfg&&mcfg._site!==siteNow())mcfg=null;ensureKeys().then(()=>{publishDir();schedulePub()}).catch(e=>console.warn('member keys',e))}
+ function onConnect(){if(mcfg&&mcfg._site!==siteNow())mcfg=null;ensureKeys().then(()=>{publishDir();schedulePub()}).catch(e=>console.warn('member keys',e));pubPolls();pubSugg()}
  setInterval(()=>{if(R().online){dirSent='';publishDir()}},60000);   // 생존 신호
  function onClosed(v){   // 퇴실이 끝나면 본인에게 알림
   const u=Object.values(acc.users).find(x=>x.memberId===v.id);if(!u?.topic)return;
@@ -2499,7 +2569,7 @@ const MemberGate=(()=>{
  const count=()=>Object.keys(acc.users).length;
  function mwUi(){const e=document.getElementById('mwStatus');if(!e)return;
   e.textContent=webOn()?'회원 웹: ✅ 켜짐 · 매장 목록 이름 "'+storeInfo().name+'" · 매장 번호 '+storeId().slice(0,6).toUpperCase()+' · 이 기기 '+(localStorage.getItem('q24DevId')||'')+' · 가입 '+count()+'명 · '+(mcfg?'관리자 설정 받음':'관리자 설정 없음(기본값)'):'회원 웹: 꺼짐 (관리자 웹 설정에서 켤 수 있음)'}
- return window.MG={onConnect,onMsg,onClosed,uidOf,reset,schedulePub,count,_handle:handle};
+ return window.MG={onConnect,onMsg,onClosed,uidOf,reset,schedulePub,count,suggCmd,_handle:handle,_votes:()=>votes,_suggs:()=>suggs};
 })();
 </script>
 <script>
