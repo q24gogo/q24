@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.20</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.21</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -677,6 +677,7 @@ const Remote=(()=>{
    if(!v)res={ok:false,reason:'입실 기록 없음'};
    else{if(!v.outReq){v.outReq=Date.now();delete v.rest;delete v.restAt;saveVisits();renderMembers();Ntfy.outRequest(v,cmd.by||'현황판');toast((v.nick||v.name)+' 님 퇴실 ('+(cmd.by||'현황판')+') · 관리자 정산 대기',5000)}res={ok:true,visit:v}}
   }
+  else if(cmd.type==='webPwReset'){res=window.MG?.pwReset?await window.MG.pwReset(cmd.memberId):{ok:false,reason:'회원 웹 꺼짐'};if(res.ok)toast('회원 웹 비밀번호를 휴대폰 뒷 4자리로 되돌렸습니다.')}
   else if(cmd.type==='webReset'){res=window.MG?.reset(cmd.memberId)?{ok:true}:{ok:false,reason:'회원 웹 계정 없음'};if(res.ok)toast('회원 웹 계정을 초기화했습니다.')}
   if(cmd.cid){done.push(cmd.cid);done=done.slice(-200);try{localStorage.setItem(DONE_KEY,JSON.stringify(done))}catch{}}
   clear();pub('event',{type:'ack',cid:cmd.cid||'',cmd:cmd.type,...res,eid:visitKey()});pushState();
@@ -793,7 +794,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.20',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.21',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2573,9 +2574,11 @@ const MemberGate=(()=>{
  const uidOf=id=>Object.values(acc.users).find(u=>u.memberId===id)?.uid||'';
  function reset(id){const u=Object.values(acc.users).find(x=>x.memberId===id);if(!u)return false;for(const [k,x] of Object.entries(acc.tokens))if(x.uid===u.uid)delete acc.tokens[k];delete acc.users[u.uid];saveAcc();Remote.pushMembers();return true}
  const count=()=>Object.keys(acc.users).length;
+ async function pwReset(id){const u=Object.values(acc.users).find(x=>x.memberId===id),m=members.find(x=>x.id===id);if(!u)return{ok:false,reason:'회원 웹 계정 없음'};const l4=digits(m?.phone).slice(-4);if(l4.length<4)return{ok:false,reason:'휴대폰 번호 없음'};
+  u.salt=b64(rnd(16));u.hash=await pwHash(l4,u.salt);u.defPw=true;u.fails=0;u.lock=0;for(const [k,x] of Object.entries(acc.tokens))if(x.uid===u.uid)delete acc.tokens[k];saveAcc();return{ok:true}}
  function mwUi(){const e=document.getElementById('mwStatus');if(!e)return;
   e.textContent=webOn()?'회원 웹: ✅ 켜짐 · 매장 목록 이름 "'+storeInfo().name+'" · 매장 번호 '+storeId().slice(0,6).toUpperCase()+' · 이 기기 '+(localStorage.getItem('q24DevId')||'')+' · 가입 '+count()+'명 · '+(mcfg?'관리자 설정 받음':'관리자 설정 없음(기본값)'):'회원 웹: 꺼짐 (관리자 웹 설정에서 켤 수 있음)'}
- return window.MG={onConnect,onMsg,onClosed,uidOf,reset,schedulePub,count,suggCmd,_handle:handle,_votes:()=>votes,_suggs:()=>suggs};
+ return window.MG={onConnect,onMsg,onClosed,uidOf,reset,schedulePub,count,suggCmd,pwReset,_handle:handle,_votes:()=>votes,_suggs:()=>suggs};
 })();
 </script>
 <script>
