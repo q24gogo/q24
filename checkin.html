@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.19</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.20</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -793,7 +793,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.19',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.20',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2343,7 +2343,7 @@ const MemberGate=(()=>{
  }
  function me(u){
   const m=members.find(x=>x.id===u.memberId);if(!m)return null;const H=handiOf(m),v=visits.open[m.id],mo=monthlyOf(m.id);
-  return{uid:u.uid,code:m.hq||'',storeNo:(()=>{try{return HQ.configured()?HQ.config().store:''}catch{return ''}})(),name:dn(m),nick:dn(m),phone:m.phone||'',test:!!u.test,disp:dispOf(m.id),game:m.game||'',h3:H.h3??'',h4:H.h4??'',monthly:mo?{end:mo.end||'',bal:monBalOf(m.id)}:null,msgs:msgsOf(m.id),prepaid:balanceOf(m.id),coupons:couponsOf(m.id),
+  return{uid:u.uid,code:m.hq||'',storeNo:(()=>{try{return HQ.configured()?HQ.config().store:''}catch{return ''}})(),name:dn(m),nick:dn(m),phone:m.phone||'',test:!!u.test,defPw:!!u.defPw,disp:dispOf(m.id),game:m.game||'',h3:H.h3??'',h4:H.h4??'',monthly:mo?{end:mo.end||'',bal:monBalOf(m.id)}:null,msgs:msgsOf(m.id),prepaid:balanceOf(m.id),coupons:couponsOf(m.id),
    attend:attendOf(m.id),visit:v?{inAt:v.inAt,rest:!!v.rest,restAt:v.restAt||0,outReq:v.outReq||0}:null,where:whereOf(m.id),team:board?.eff?.[m.id]||board?.types?.[m.id]||'p',push:u.topic||'',
    avg:null,win:null,since:m.createdAt||0};   // 에버리지·승률: 점수판 연동 후 채움
  }
@@ -2407,6 +2407,7 @@ const MemberGate=(()=>{
   }
   if(q.op==='signup'){   // 아이디 = 휴대폰 번호
    const ph=digits(q.phone??q.uid);if(ph.length<10||ph.length>11)return E('휴대폰 번호 전체(10~11자리)를 입력해 주세요.');
+   if(!String(q.pw||''))q.pw=ph.slice(-4);   // 비우면 휴대폰 뒷 4자리
    if(String(q.pw||'').length<4)return E('비밀번호는 4자 이상으로 정해 주세요.');
    if(acc.users[ph])return E('이미 가입된 번호입니다. [로그인]에서 이 번호로 로그인해 주세요.');
    let m=members.find(x=>digits(x.phone)===ph),msg;
@@ -2418,7 +2419,7 @@ const MemberGate=(()=>{
     const r=await window.webCreateMember({nick:q.nick,phone:ph,h3:q.h3,h4:q.h4,photo:q.photo});if(!r.ok)return E(r.reason);
     m=r.member;msg='새로 등록하셨습니다. 감사합니다.';
    }
-   const salt=b64(rnd(16));acc.users[ph]={uid:ph,memberId:m.id,salt,hash:await pwHash(q.pw,salt),createdAt:now,topic:'',fails:0,lock:0};
+   const salt=b64(rnd(16));acc.users[ph]={uid:ph,memberId:m.id,salt,hash:await pwHash(q.pw,salt),createdAt:now,topic:'',fails:0,lock:0,defPw:String(q.pw)===ph.slice(-4)};
    const token=newToken(ph);saveAcc();Remote.pushMembers();
    return{ok:true,token,uid:ph,me:me(acc.users[ph]),msg,isNew:msg.startsWith('새로')};
   }
@@ -2432,7 +2433,11 @@ const MemberGate=(()=>{
   if(q.op==='login'&&norm(q.uid)==='admin'&&String(q.pw)==='0000'&&acc.users.admin?.test){const token=newToken('admin');saveAcc();const r=me(acc.users.admin);if(r)return{ok:true,token,me:r};delete acc.users.admin;saveAcc();return E('테스트 회원이 없습니다. 다시 로그인해 주세요.')}
   if(q.op==='login'){
    const id0=/^[\d\s-]+$/.test(String(q.uid||'').trim())?digits(q.uid):norm(q.uid);
-   const u=acc.users[id0]||(id0.length>=10?Object.values(acc.users).find(x=>digits(members.find(m=>m.id===x.memberId)?.phone)===id0):null);if(!u)return E('아이디 또는 비밀번호가 맞지 않습니다.');
+   let u=acc.users[id0]||(id0.length>=10?Object.values(acc.users).find(x=>digits(members.find(m=>m.id===x.memberId)?.phone)===id0):null);
+   if(!u&&id0.length>=10&&String(q.pw||'')===id0.slice(-4)){   // 가입 전 등록 회원: 기본 비밀번호(휴대폰 뒷 4자리)로 첫 로그인 → 계정 자동 생성
+    const m0=members.find(x=>digits(x.phone)===id0);
+    if(m0&&!Object.values(acc.users).some(x=>x.memberId===m0.id)){const salt=b64(rnd(16));u=acc.users[id0]={uid:id0,memberId:m0.id,salt,hash:await pwHash(id0.slice(-4),salt),createdAt:now,topic:'',fails:0,lock:0,defPw:true};saveAcc();Remote.pushMembers()}}
+   if(!u)return E('아이디 또는 비밀번호가 맞지 않습니다.');
    if((u.lock||0)>now)return E('비밀번호를 여러 번 틀려 '+Math.ceil((u.lock-now)/60000)+'분 동안 로그인할 수 없습니다.');
    if(await pwHash(q.pw||'',u.salt)!==u.hash){u.fails=(u.fails||0)+1;if(u.fails>=5){u.lock=now+10*60000;u.fails=0}saveAcc();return E('아이디 또는 비밀번호가 맞지 않습니다.')}
    u.fails=0;const r=me(u);if(!r)return E('회원 정보가 없습니다. 매장에 문의해 주세요.');
@@ -2506,8 +2511,9 @@ const MemberGate=(()=>{
    }
    case 'pw':{
     if(await pwHash(q.old||'',u.salt)!==u.hash)return E('지금 비밀번호가 맞지 않습니다.');
-    if(String(q.pw||'').length<6)return E('새 비밀번호는 6자 이상으로 정해 주세요.');
-    u.salt=b64(rnd(16));u.hash=await pwHash(q.pw,u.salt);
+    if(String(q.pw||'').length<4)return E('새 비밀번호는 4자 이상으로 정해 주세요.');
+    if(String(q.pw)===digits(m.phone).slice(-4))return E('휴대폰 뒷 4자리와 다른 비밀번호로 정해 주세요.');
+    u.salt=b64(rnd(16));u.hash=await pwHash(q.pw,u.salt);u.defPw=false;
     for(const [k,x] of Object.entries(acc.tokens))if(x.uid===u.uid&&k!==q.token)delete acc.tokens[k];   // 다른 기기는 로그아웃
     saveAcc();return{ok:true,msg:'비밀번호를 바꿨습니다.'};
    }
