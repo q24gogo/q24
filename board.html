@@ -425,7 +425,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:14px 0 0;padding
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const BOARD_VERSION='2.13',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const BOARD_VERSION='2.14',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const DEF_TICKER='Q24 당구장에 오신 것을 환영합니다.',OLD_TICKERS=['가브리엘 당구장에 오신 것을 환영합니다. 본 당구장은 정액제 당구장으로 4시간에 1만원, 그 이상은 1만 5천원입니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.','가브리엘 당구장에 오신 것을 환영합니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.'];
 /* 기본 배치 (매장 그림 기준, 배치 영역의 % 좌표) */
@@ -1143,6 +1143,7 @@ const HQ=(()=>{
  const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
  async function sha256hex(t){const h=await crypto.subtle.digest('SHA-256',enc.encode(t));return[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}
  async function seal(o){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},aesKey,enc.encode(JSON.stringify(o)));return JSON.stringify({v:1,enc:1,iv:b64(iv),ct:b64(new Uint8Array(ct))})}
+ const hint=(s,h)=>{try{const o=JSON.parse(s);o.h=h;return JSON.stringify(o)}catch{return s}};
  async function unseal(s){const o=JSON.parse(s);if(!o.enc)throw Error('plain');return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},aesKey,unb64(o.ct))))}
  let libP=null;
  function loadLib(){if(window.mqtt)return Promise.resolve();if(libP)return libP;libP=(async()=>{for(const src of LIBS){try{await new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.crossOrigin='anonymous';const t=setTimeout(()=>{s.remove();no()},20000);s.onload=()=>{clearTimeout(t);ok()};s.onerror=()=>{clearTimeout(t);s.remove();no()};document.head.append(s)});if(window.mqtt)return}catch{}}throw Error('MQTT 라이브러리를 받지 못했습니다')})().catch(e=>{libP=null;throw e});return libP}
@@ -1163,7 +1164,7 @@ const HQ=(()=>{
   catch(e){pushErr('본사 연결 준비 실패: '+e.message);if(my===gen)setTimeout(()=>{if(my===gen)start()},30000);emit();return}
   if(my!==gen)return;
   const c=mqtt.connect(cfg.broker||DEF_BROKER,{clientId:'q24'+opt.app.slice(0,3)+'hq_'+Math.random().toString(16).slice(2,10),clean:true,keepalive:30,reconnectPeriod:5000,connectTimeout:15000});client=c;
-  c.on('connect',()=>{if(my!==gen)return;online=true;c.subscribe([base+'/status',base+'/ver',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store]:[])],{qos:1});beat();emit()});
+  c.on('connect',()=>{if(my!==gen)return;online=true;c.subscribe([base+'/status',base+'/ver',base+'/pw',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store]:[])],{qos:1});beat();emit()});
   c.on('reconnect',()=>{if(my===gen){online=false;emit()}});c.on('offline',()=>{if(my===gen){online=false;emit()}});
   c.on('error',e=>{if(my===gen)pushErr('본사 연결 오류: '+(e?.message||e))});
   c.on('message',(t,p)=>{if(my===gen)onMsg(t,typeof p==='string'?p:dec.decode(p)).catch(e=>pushErr('본사 메시지 처리: '+e.message))});
@@ -1171,7 +1172,9 @@ const HQ=(()=>{
  }
  async function onMsg(t,s){
   if(t===base+'/status'){try{const o=JSON.parse(s);hqOn=!!o.on;hqAt=o.at||Date.now();hqVer=o.ver||''}catch{}emit();return}
-  if(t.startsWith(base+'/res/')){const rid=t.slice(base.length+5),w=wait[rid];if(!w)return;let o;try{o=await unseal(s)}catch{o={ok:false,code:'bad_key',msg:'본사 비밀번호가 맞지 않습니다'}}clearTimeout(w.t);delete wait[rid];try{client.unsubscribe(t)}catch{}w.ok(o);return}
+  if(t===base+'/pw'){if(!s)return;let o;try{o=await unseal(s)}catch{return}   // 본사가 비밀번호를 바꿈 (지금 비밀번호로 잠긴 안내만 믿음)
+   if(o&&typeof o.pass==='string'&&o.pass.length>=4&&o.pass!==cfg.pass&&Date.now()-(+o.at||0)<180*864e5){save({pass:o.pass});showMsg('본사 알림','본사 비밀번호가 바뀌어 새 비밀번호로 다시 연결했습니다.',8000)}return}
+  if(t.startsWith(base+'/res/')){const rid=t.slice(base.length+5),w=wait[rid];if(!w)return;let o;try{o=await unseal(s)}catch{o={ok:false,code:'bad_key',msg:'본사 비밀번호가 본사 PC와 다릅니다 (본사 PC에 로그인할 때 쓰는 본사 비밀번호와 같게 넣으세요)'}}clearTimeout(w.t);delete wait[rid];try{client.unsubscribe(t)}catch{}w.ok(o);return}
   if(t===base+'/ver'){let v=null;try{v=s?await unseal(s):null}catch{}VERMIN=v&&v.minVer&&typeof v.minVer==='object'?v.minVer:{};drawBc();return}
   if(t.startsWith(base+'/bc/')){if(!s){showBc(t.slice(base.length+4),null);return}let b;try{b=await unseal(s)}catch{return}showBc(t.slice(base.length+4),b);return}
   if(configured()&&t===base+'/cmd/'+cfg.store){if(!s)return;let c;try{c=await unseal(s)}catch{return}await runCmd(c)}
@@ -1186,9 +1189,9 @@ const HQ=(()=>{
   if(hqOn===false)return{ok:false,code:'hq_off',msg:'본사 PC가 꺼져 있습니다'};
   const rid=opt.app.slice(0,3)+Date.now().toString(36)+Math.random().toString(36).slice(2,7),t=base+'/res/'+rid;
   return new Promise(ok=>{wait[rid]={ok,t:setTimeout(()=>{delete wait[rid];try{client?.unsubscribe(t)}catch{}ok({ok:false,code:'timeout',msg:'본사 PC 응답이 없습니다'})},ms)};
-   client.subscribe(t,{qos:1},async()=>{try{client.publish(base+'/req',await seal({rid,op,store:cfg.store,dev:devName(),hwid:opt.hwid(),app:opt.app,ver:opt.ver,...params}),{qos:1})}catch(e){clearTimeout(wait[rid]?.t);delete wait[rid];ok({ok:false,code:'error',msg:e.message})}})})}
+   client.subscribe(t,{qos:1},async()=>{try{client.publish(base+'/req',hint(await seal({rid,op,store:cfg.store,dev:devName(),hwid:opt.hwid(),app:opt.app,ver:opt.ver,...params}),{r:rid,a:opt.app,d:devName()}),{qos:1})}catch(e){clearTimeout(wait[rid]?.t);delete wait[rid];ok({ok:false,code:'error',msg:e.message})}})})}
  /* 상태 신호 (1분마다) */
- async function beat(){if(!online||!aesKey||!configured())return;let x={};try{x=opt.info()||{}}catch{}try{client.publish(base+'/hb',await seal({dev:devName(),store:cfg.store,hwid:opt.hwid(),app:opt.app,kind:opt.kind,ver:opt.ver,err:Date.now()-lastErrAt<30*60000?lastErr:'',at:Date.now(),...x}),{qos:0})}catch{}}
+ async function beat(){if(!online||!aesKey||!configured())return;let x={};try{x=opt.info()||{}}catch{}try{client.publish(base+'/hb',hint(await seal({dev:devName(),store:cfg.store,hwid:opt.hwid(),app:opt.app,kind:opt.kind,ver:opt.ver,err:Date.now()-lastErrAt<30*60000?lastErr:'',at:Date.now(),...x}),{a:opt.app,d:devName(),v:opt.ver}),{qos:0})}catch{}}
  /* ---- 원격 명령 ---- */
  let done=[];try{done=JSON.parse(ls.get(DONE_KEY))||[]}catch{}
  async function runCmd(c){

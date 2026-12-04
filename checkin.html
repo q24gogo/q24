@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.27</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.28</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -801,7 +801,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.27',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.28',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2652,7 +2652,7 @@ const HQ=(()=>{
   catch(e){pushErr('본사 연결 준비 실패: '+e.message);if(my===gen)setTimeout(()=>{if(my===gen)start()},30000);emit();return}
   if(my!==gen)return;
   const c=mqtt.connect(cfg.broker||DEF_BROKER,{clientId:'q24'+opt.app.slice(0,3)+'hq_'+Math.random().toString(16).slice(2,10),clean:true,keepalive:30,reconnectPeriod:5000,connectTimeout:15000});client=c;
-  c.on('connect',()=>{if(my!==gen)return;online=true;c.subscribe([base+'/status',base+'/ver',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store,base+'/x/'+cfg.store]:[])],{qos:1});beat();emit()});
+  c.on('connect',()=>{if(my!==gen)return;online=true;c.subscribe([base+'/status',base+'/ver',base+'/pw',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store,base+'/x/'+cfg.store]:[])],{qos:1});beat();emit()});
   c.on('reconnect',()=>{if(my===gen){online=false;emit()}});c.on('offline',()=>{if(my===gen){online=false;emit()}});
   c.on('error',e=>{if(my===gen)pushErr('본사 연결 오류: '+(e?.message||e))});
   c.on('message',(t,p)=>{if(my===gen)onMsg(t,typeof p==='string'?p:dec.decode(p)).catch(e=>pushErr('본사 메시지 처리: '+e.message))});
@@ -2660,6 +2660,8 @@ const HQ=(()=>{
  }
  async function onMsg(t,s){
   if(t===base+'/status'){try{const o=JSON.parse(s);hqOn=!!o.on;hqAt=o.at||Date.now();hqVer=o.ver||''}catch{}emit();return}
+  if(t===base+'/pw'){if(!s)return;let o;try{o=await unseal(s)}catch{return}   // 본사가 비밀번호를 바꿈 (지금 비밀번호로 잠긴 안내만 믿음)
+   if(o&&typeof o.pass==='string'&&o.pass.length>=4&&o.pass!==cfg.pass&&Date.now()-(+o.at||0)<180*864e5){save({pass:o.pass});showMsg('본사 알림','본사 비밀번호가 바뀌어 새 비밀번호로 다시 연결했습니다.',8000)}return}
   if(t.startsWith(base+'/res/')){const rid=t.slice(base.length+5),w=wait[rid];if(!w)return;let o;try{o=await unseal(s)}catch{o={ok:false,code:'bad_key',msg:'본사 비밀번호가 본사 PC와 다릅니다 (본사 PC에 로그인할 때 쓰는 본사 비밀번호와 같게 넣으세요)'}}clearTimeout(w.t);delete wait[rid];try{client.unsubscribe(t)}catch{}w.ok(o);return}
   if(t===base+'/ver'){let v=null;try{v=s?await unseal(s):null}catch{}VERMIN=v&&v.minVer&&typeof v.minVer==='object'?v.minVer:{};drawBc();return}
   if(t.startsWith(base+'/bc/')){if(!s){showBc(t.slice(base.length+4),null);return}let b;try{b=await unseal(s)}catch{return}showBc(t.slice(base.length+4),b);return}

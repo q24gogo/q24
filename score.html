@@ -1511,7 +1511,7 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();INST.evt=e;if(PAGE
 addEventListener('appinstalled',()=>{INST.evt=null;toast('점수판 앱이 설치되었습니다')});
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))addEventListener('load',()=>{navigator.serviceWorker.register('score-sw.js',{scope:'./score.html'}).then(r=>{INST.swOk=true;try{r.update()}catch(e){}}).catch(e=>{INST.swErr=String(e&&e.message||e)})});
 
-/* ===== Q24 본사 연결 (hqlink v2) · 인식기·업주 웹 공용 =====
+/* ===== Q24 본사 연결 (hqlink v3) · 인식기·업주 웹 공용 =====
    - 본사 PC(hq.html)와 같은 MQTT 방식으로 요청/응답 · 상태 신호 · 원격 명령 · 공지를 주고받습니다.
    - 본사 설정을 넣지 않으면 아무 동작도 하지 않습니다 (기존 매장은 그대로).
    - 이 모듈은 매장 자료를 지우거나 바꾸지 않습니다. 화면 띠·메시지·잠금만 직접 그립니다.
@@ -1536,6 +1536,7 @@ const HQ=(()=>{
  const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
  async function sha256hex(t){const h=await crypto.subtle.digest('SHA-256',enc.encode(t));return[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}
  async function seal(o){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},aesKey,enc.encode(JSON.stringify(o)));return JSON.stringify({v:1,enc:1,iv:b64(iv),ct:b64(new Uint8Array(ct))})}
+ const hint=(s,h)=>{try{const o=JSON.parse(s);o.h=h;return JSON.stringify(o)}catch{return s}};
  async function unseal(s){const o=JSON.parse(s);if(!o.enc)throw Error('plain');return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},aesKey,unb64(o.ct))))}
  let libP=null;
  function loadLib(){if(window.mqtt)return Promise.resolve();if(libP)return libP;libP=(async()=>{for(const src of LIBS){try{await new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.crossOrigin='anonymous';const t=setTimeout(()=>{s.remove();no()},20000);s.onload=()=>{clearTimeout(t);ok()};s.onerror=()=>{clearTimeout(t);s.remove();no()};document.head.append(s)});if(window.mqtt)return}catch{}}throw Error('MQTT 라이브러리를 받지 못했습니다')})().catch(e=>{libP=null;throw e});return libP}
@@ -1556,7 +1557,7 @@ const HQ=(()=>{
   catch(e){pushErr('본사 연결 준비 실패: '+e.message);if(my===gen)setTimeout(()=>{if(my===gen)start()},30000);emit();return}
   if(my!==gen)return;
   const c=mqtt.connect(cfg.broker||DEF_BROKER,{clientId:'q24'+opt.app.slice(0,3)+'hq_'+Math.random().toString(16).slice(2,10),clean:true,keepalive:30,reconnectPeriod:5000,connectTimeout:15000});client=c;
-  c.on('connect',()=>{if(my!==gen)return;online=true;c.subscribe([base+'/status',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store]:[])],{qos:1});beat();emit()});
+  c.on('connect',()=>{if(my!==gen)return;online=true;c.subscribe([base+'/status',base+'/ver',base+'/pw',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store]:[])],{qos:1});beat();emit()});
   c.on('reconnect',()=>{if(my===gen){online=false;emit()}});c.on('offline',()=>{if(my===gen){online=false;emit()}});
   c.on('error',e=>{if(my===gen)pushErr('본사 연결 오류: '+(e?.message||e))});
   c.on('message',(t,p)=>{if(my===gen)onMsg(t,typeof p==='string'?p:dec.decode(p)).catch(e=>pushErr('본사 메시지 처리: '+e.message))});
@@ -1564,7 +1565,10 @@ const HQ=(()=>{
  }
  async function onMsg(t,s){
   if(t===base+'/status'){try{const o=JSON.parse(s);hqOn=!!o.on;hqAt=o.at||Date.now();hqVer=o.ver||''}catch{}emit();return}
-  if(t.startsWith(base+'/res/')){const rid=t.slice(base.length+5),w=wait[rid];if(!w)return;let o;try{o=await unseal(s)}catch{o={ok:false,code:'bad_key',msg:'본사 비밀번호가 맞지 않습니다'}}clearTimeout(w.t);delete wait[rid];try{client.unsubscribe(t)}catch{}w.ok(o);return}
+  if(t===base+'/pw'){if(!s)return;let o;try{o=await unseal(s)}catch{return}   // 본사가 비밀번호를 바꿈 (지금 비밀번호로 잠긴 안내만 믿음)
+   if(o&&typeof o.pass==='string'&&o.pass.length>=4&&o.pass!==cfg.pass&&Date.now()-(+o.at||0)<180*864e5){save({pass:o.pass});showMsg('본사 알림','본사 비밀번호가 바뀌어 새 비밀번호로 다시 연결했습니다.',8000)}return}
+  if(t.startsWith(base+'/res/')){const rid=t.slice(base.length+5),w=wait[rid];if(!w)return;let o;try{o=await unseal(s)}catch{o={ok:false,code:'bad_key',msg:'본사 비밀번호가 본사 PC와 다릅니다 (본사 PC에 로그인할 때 쓰는 본사 비밀번호와 같게 넣으세요)'}}clearTimeout(w.t);delete wait[rid];try{client.unsubscribe(t)}catch{}w.ok(o);return}
+  if(t===base+'/ver'){let v=null;try{v=s?await unseal(s):null}catch{}VERMIN=v&&v.minVer&&typeof v.minVer==='object'?v.minVer:{};drawBc();return}
   if(t.startsWith(base+'/bc/')){if(!s){showBc(t.slice(base.length+4),null);return}let b;try{b=await unseal(s)}catch{return}showBc(t.slice(base.length+4),b);return}
   if(configured()&&t===base+'/cmd/'+cfg.store){if(!s)return;let c;try{c=await unseal(s)}catch{return}await runCmd(c)}
  }
@@ -1578,13 +1582,13 @@ const HQ=(()=>{
   if(hqOn===false)return{ok:false,code:'hq_off',msg:'본사 PC가 꺼져 있습니다'};
   const rid=opt.app.slice(0,3)+Date.now().toString(36)+Math.random().toString(36).slice(2,7),t=base+'/res/'+rid;
   return new Promise(ok=>{wait[rid]={ok,t:setTimeout(()=>{delete wait[rid];try{client?.unsubscribe(t)}catch{}ok({ok:false,code:'timeout',msg:'본사 PC 응답이 없습니다'})},ms)};
-   client.subscribe(t,{qos:1},async()=>{try{client.publish(base+'/req',await seal({rid,op,store:cfg.store,dev:devName(),hwid:opt.hwid(),app:opt.app,ver:opt.ver,...params}),{qos:1})}catch(e){clearTimeout(wait[rid]?.t);delete wait[rid];ok({ok:false,code:'error',msg:e.message})}})})}
+   client.subscribe(t,{qos:1},async()=>{try{client.publish(base+'/req',hint(await seal({rid,op,store:cfg.store,dev:devName(),hwid:opt.hwid(),app:opt.app,ver:opt.ver,...params}),{r:rid,a:opt.app,d:devName()}),{qos:1})}catch(e){clearTimeout(wait[rid]?.t);delete wait[rid];ok({ok:false,code:'error',msg:e.message})}})})}
  /* 상태 신호 (1분마다) */
- async function beat(){if(!online||!aesKey||!configured())return;let x={};try{x=opt.info()||{}}catch{}try{client.publish(base+'/hb',await seal({dev:devName(),store:cfg.store,hwid:opt.hwid(),app:opt.app,kind:opt.kind,ver:opt.ver,err:Date.now()-lastErrAt<30*60000?lastErr:'',at:Date.now(),...x}),{qos:0})}catch{}}
+ async function beat(){if(!online||!aesKey||!configured())return;let x={};try{x=opt.info()||{}}catch{}try{client.publish(base+'/hb',hint(await seal({dev:devName(),store:cfg.store,hwid:opt.hwid(),app:opt.app,kind:opt.kind,ver:opt.ver,err:Date.now()-lastErrAt<30*60000?lastErr:'',at:Date.now(),...x}),{a:opt.app,d:devName(),v:opt.ver}),{qos:0})}catch{}}
  /* ---- 원격 명령 ---- */
  let done=[];try{done=JSON.parse(ls.get(DONE_KEY))||[]}catch{}
  async function runCmd(c){
-  if(!c||!c.id||!c.type)return;if(c.target&&c.target!=='*'&&c.target!==cfg.dev)return;
+  if(!c||!c.id||!c.type)return;if(c.target&&c.target!=='*'&&c.target!==cfg.dev&&c.target!==devName())return;
   if(!opt.handles.includes(c.type))return;   // 이 앱이 맡지 않는 명령은 응답하지 않음 (다른 기기가 처리)
   const key=c.id+'@'+devName();if(done.includes(key))return;
   if(!['lock','unlock'].includes(c.type)&&Date.now()-(c.at||0)>24*3600000)return;   // 하루 지난 명령은 무시
@@ -1613,12 +1617,12 @@ const HQ=(()=>{
  function showLock(){let L=null;try{L=JSON.parse(ls.get(LOCK_KEY))}catch{}let d=document.getElementById('hqLock');if(!L){d?.remove();return}
   if(!d){d=css(document.createElement('div'),'position:fixed;inset:0;z-index:2147483000;background:#1b1f24;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font:600 22px/1.5 system-ui,sans-serif');d.id='hqLock';document.body.append(d)}
   d.replaceChildren();const a=document.createElement('div');a.style.fontSize='64px';a.textContent='🔒';const b=document.createElement('div');b.style.cssText='font-size:28px;font-weight:800';b.textContent='운영이 잠시 중지되었습니다';const c=document.createElement('div');c.style.whiteSpace='pre-wrap';c.textContent=(L.text||'본사 점검 중입니다.')+'\n카운터에 문의해 주세요.';const e=document.createElement('div');e.style.cssText='font-size:14px;opacity:.6';e.textContent=devName();d.append(a,b,c,e)}
- const bcs={};
+ const bcs={};let VERMIN={};
  const cmpVer=(a,b)=>{const x=String(a).split('.').map(Number),y=String(b).split('.').map(Number);for(let i=0;i<Math.max(x.length,y.length);i++){const d=(x[i]||0)-(y[i]||0);if(d)return d}return 0};
  function showBc(slot,b){if(!b||b.kind==='off'||(b.until&&b.until<Date.now()))delete bcs[slot];else bcs[slot]=b;drawBc()}
  function drawBc(){let d=document.getElementById('hqBand');const xs=Object.values(bcs).filter(b=>!b.until||b.until>Date.now());
-  const need=xs.map(b=>b.minVer).filter(v=>v&&opt.ver&&cmpVer(opt.ver,v)<0).sort(cmpVer).pop();
-  if(!xs.length){d?.remove();return}
+  const need=[...xs.map(b=>typeof b.minVer==='string'?b.minVer:''),VERMIN[opt.app]||''].filter(v=>v&&opt.ver&&cmpVer(opt.ver,v)<0).sort(cmpVer).pop();
+  if(!xs.length&&!need){d?.remove();return}
   if(!d){d=css(document.createElement('div'),'position:fixed;left:0;right:0;bottom:0;z-index:2147481000;font:700 17px/1.45 system-ui,sans-serif;pointer-events:none');d.id='hqBand';document.body.append(d)}
   d.replaceChildren(...xs.map(b=>{const r=css(document.createElement('div'),'padding:8px 14px;text-align:center;color:#fff;background:'+(b.kind==='maint'?'#b26a00':'#1565c0')+';border-top:1px solid rgba(255,255,255,.25)');r.textContent=(b.kind==='maint'?'🛠 점검 · ':'📢 ')+b.text+(b.until?' (~'+new Date(b.until).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+')':'');return r}),
    ...(need?[(()=>{const r=css(document.createElement('div'),'padding:8px 14px;text-align:center;color:#fff;background:#c62828');r.textContent='⬆ 앱 업데이트가 필요합니다 (지금 v'+opt.ver+' → v'+need+' 이상) · 설정에서 "최신 버전으로 새로고침"';return r})()]:[]))}
@@ -1638,7 +1642,7 @@ const HQ=(()=>{
 
 /* ===== 점수판 ↔ 본사 PC 연결 (v2.00) · 본사 설정을 켜지 않으면 아무 것도 바뀌지 않음 =====
    이 점수판 = 테이블 기기 S (예: Q24-0001-T003-S01) · 테이블 번호는 [매장 · 테이블]의 번호 */
-const SCORE_VERSION='2.01';
+const SCORE_VERSION='2.03';
 const HQ_DEV_ID=(()=>{try{let d=localStorage.getItem('q24DevId');if(!d){d=[...crypto.getRandomValues(new Uint8Array(4))].map(b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('q24DevId',d)}return d}catch{return 'nodevid'}})();
 const hqEsc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function hqStatusText(st){st=st||HQ.state();return !st.on?'본사 연결 꺼짐':!st.configured?'⚠ 매장번호(Q24-0000 형식)·본사 코드·본사 비밀번호를 넣어 주세요':!st.online?'⏳ 본사 연결 중…':st.hq==='off'?'⚠ 본사 PC가 꺼져 있습니다':'✅ 본사 연결됨 · 매장 '+st.store+' · 이 점수판 '+(st.dev||'미등록 → [이 점수판 본사 등록]')}
