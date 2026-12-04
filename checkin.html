@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.29</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.30</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -686,6 +686,8 @@ const Remote=(()=>{
   }
   else if(cmd.type==='webPwReset'){res=window.MG?.pwReset?await window.MG.pwReset(cmd.memberId):{ok:false,reason:'회원 웹 꺼짐'};if(res.ok)toast('회원 웹 비밀번호를 휴대폰 뒷 4자리로 되돌렸습니다.')}
   else if(cmd.type==='hqSync'){res=await hqSyncStart()}
+  else if(cmd.type==='hqCodes'){   // 업주 웹이 본사에 올리고 받은 본사 번호 (비어 있는 회원에만)
+   if(!db)res={ok:false,reason:'회원 저장소 준비 중'};else{let n=0;const c=cmd.codes||{};for(const [i,m] of members.entries()){const h=c[m.id];if(!m.hq&&typeof h==='string'&&/^Q24-\d{4}-/.test(h)){const next={...m,hq:h};await writeDB(s=>s.put(next));members[i]=next;n++}}if(n){renderMembers();Remote.pushMembers();toast('업주 웹이 본사에 올린 회원 '+n+'명의 본사 번호를 저장했습니다',5000)}res={ok:true,n}}}
   else if(cmd.type==='webReset'){res=window.MG?.reset(cmd.memberId)?{ok:true}:{ok:false,reason:'회원 웹 계정 없음'};if(res.ok)toast('회원 웹 계정을 초기화했습니다.')}
   if(cmd.cid){done.push(cmd.cid);done=done.slice(-200);try{localStorage.setItem(DONE_KEY,JSON.stringify(done))}catch{}}
   clear();pub('event',{type:'ack',cid:cmd.cid||'',cmd:cmd.type,...res,eid:visitKey()});pushState();
@@ -802,7 +804,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.29',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.30',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
