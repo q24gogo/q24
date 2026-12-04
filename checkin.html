@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.28</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.29</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -685,6 +685,7 @@ const Remote=(()=>{
    else{if(!v.outReq){v.outReq=Date.now();delete v.rest;delete v.restAt;saveVisits();renderMembers();Ntfy.outRequest(v,cmd.by||'현황판');toast((v.nick||v.name)+' 님 퇴실 ('+(cmd.by||'현황판')+') · 관리자 정산 대기',5000)}res={ok:true,visit:v}}
   }
   else if(cmd.type==='webPwReset'){res=window.MG?.pwReset?await window.MG.pwReset(cmd.memberId):{ok:false,reason:'회원 웹 꺼짐'};if(res.ok)toast('회원 웹 비밀번호를 휴대폰 뒷 4자리로 되돌렸습니다.')}
+  else if(cmd.type==='hqSync'){res=await hqSyncStart()}
   else if(cmd.type==='webReset'){res=window.MG?.reset(cmd.memberId)?{ok:true}:{ok:false,reason:'회원 웹 계정 없음'};if(res.ok)toast('회원 웹 계정을 초기화했습니다.')}
   if(cmd.cid){done.push(cmd.cid);done=done.slice(-200);try{localStorage.setItem(DONE_KEY,JSON.stringify(done))}catch{}}
   clear();pub('event',{type:'ack',cid:cmd.cid||'',cmd:cmd.type,...res,eid:visitKey()});pushState();
@@ -801,7 +802,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.28',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.29',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2787,18 +2788,23 @@ async function hqRegisterUi(info){
   else if(r.existed){toast('등록회원입니다 · 본사 회원번호 '+r.hq+(r.homeName?' ('+r.homeName+')':'')+' 로 연결합니다.',6000);speak('등록 회원입니다. 기존 회원번호로 연결합니다.','hqexist',3000)}
   return r}finally{if(b){b.disabled=false;b.textContent=t}}}
 /* 기존 회원을 본사와 맞추기 (hq 칸만 채움 · 아무것도 지우지 않음) */
-async function hqSyncMembers(){
- if(!HQ.configured())return toast('본사 연결을 먼저 저장해 주세요.');if(!db)return toast('회원 저장소 준비 중입니다.');
+let hqSyncBusy=false;
+/* 업주 웹에서 원격 요청: 본사 응답을 먼저 확인하고 뒤에서 맞추기 시작 */
+async function hqSyncStart(){if(!HQ.configured())return{ok:false,reason:'인식기의 본사 연결이 꺼져 있거나 매장번호가 없습니다 (인식기 ⚙ 설정 → 🏢 본사 연결)'};if(!db)return{ok:false,reason:'회원 저장소 준비 중'};
+ const n=members.filter(m=>!m.hq).length;if(hqSyncBusy)return{ok:true,busy:true,todo:n};if(!n)return{ok:true,todo:0};
+ const p=await HQ.req('ping',{},8000);if(!p.ok)return{ok:false,reason:'인식기 → 본사: '+(p.msg||p.code)};setTimeout(()=>hqSyncMembers(true),100);return{ok:true,todo:n}}
+async function hqSyncMembers(remote){
+ if(!HQ.configured())return toast('본사 연결을 먼저 저장해 주세요.');if(!db)return toast('회원 저장소 준비 중입니다.');if(hqSyncBusy)return toast('이미 맞추는 중입니다.');
  const todo=members.filter(m=>!m.hq);if(!todo.length)return toast('모든 회원이 이미 본사 번호를 갖고 있습니다.');
- if(!confirm('본사 번호가 없는 회원 '+todo.length+'명을 본사에 확인·등록합니다.\n회원 정보는 지우거나 바꾸지 않고, 본사 번호만 덧붙입니다. 계속할까요?'))return;
- const st=HQ.config().store,res={ok:0,linked:0,nophone:0,fail:0};const btn=document.getElementById('hqSync');btn.disabled=true;
+ if(!remote&&!confirm('본사 번호가 없는 회원 '+todo.length+'명을 본사에 확인·등록합니다.\n회원 정보는 지우거나 바꾸지 않고, 본사 번호만 덧붙입니다. 계속할까요?'))return;hqSyncBusy=true;if(remote)toast('업주 웹 요청 · 회원 '+todo.length+'명을 본사와 맞추는 중',5000);
+ const st=HQ.config().store,res={ok:0,linked:0,nophone:0,fail:0};const btn=document.getElementById('hqSync')||{};btn.disabled=true;
  try{for(const [i,m] of todo.entries()){btn.textContent='맞추는 중 '+(i+1)+'/'+todo.length;const phone=String(m.phone||'').replace(/\D/g,'');if(phone.length<10){res.nophone++;continue}
   const n=/^Q(\d+)$/i.exec(m.id);let r=await HQ.req('memberRegister',{phone,nick:dn(m),name:m.realName||m.name||'',localNum:n?+n[1]:0});let hq='';
   if(r.ok)hq=r.member.code;else if(r.code==='exists'){hq=r.member.code;if(!hq.startsWith(st+'-')){const l=await HQ.req('memberLink',{code:hq,phone,localId:m.id});if(!l.ok)hq=''}else{}if(hq)res.linked++}
   if(!hq){res.fail++;if(['offline','hq_off','timeout','bad_key'].includes(r.code)){toast('본사 연결이 끊겨 멈췄습니다: '+r.msg,6000);break}continue}
-  const cur=members.find(x=>x.id===m.id);if(!cur)continue;const next={...cur,hq};await writeDB(s=>s.put(next));members[members.indexOf(cur)]=next;if(r.ok)res.ok++}
- }finally{btn.disabled=false;btn.textContent='기존 회원 본사와 맞추기';renderMembers();Remote.pushMembers()}
- const msg='본사 맞추기 끝 · 새로 등록 '+res.ok+' · 기존 번호 연결 '+res.linked+(res.nophone?' · 전화번호 없음 '+res.nophone:'')+(res.fail?' · 실패 '+res.fail:'');toast(msg,8000);document.getElementById('hqStatus').textContent=msg}
+  const cur=members.find(x=>x.id===m.id);if(!cur)continue;const next={...cur,hq};await writeDB(s=>s.put(next));members[members.indexOf(cur)]=next;if(r.ok)res.ok++;if(i%10===9)Remote.pushMembers()}
+ }finally{hqSyncBusy=false;btn.disabled=false;btn.textContent='기존 회원 본사와 맞추기';renderMembers();Remote.pushMembers()}
+ const msg='본사 맞추기 끝 · 새로 등록 '+res.ok+' · 기존 번호 연결 '+res.linked+(res.nophone?' · 전화번호 없음 '+res.nophone:'')+(res.fail?' · 실패 '+res.fail:'');toast(msg,8000);const hs=document.getElementById('hqStatus');if(hs)hs.textContent=msg;try{Remote.event?.({type:'hqSyncDone',msg})}catch{}}
 async function hqDeviceRegister(){
  if(!HQ.configured())return toast('본사 연결을 먼저 저장해 주세요.');
  let r=await HQ.req('deviceRegister',{kind:'C',ver:VERSION,place:'카운터'});
