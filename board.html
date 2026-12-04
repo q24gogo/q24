@@ -181,6 +181,9 @@ body.dragging .roomBox,body.dragging .waitBox,body.picking .roomBox,body.picking
 .tbl.on .tState.k-p{background:var(--kP);color:var(--kPt);box-shadow:0 0 0 1px rgba(160,230,210,.55),0 0 10px rgba(46,138,116,.5)}.tbl.on .tState.k-f{background:var(--kF);color:var(--kFt);box-shadow:0 0 12px rgba(167,123,255,.6)}.tbl.on .tState.k-t{background:var(--kT);color:var(--kTt);box-shadow:0 0 12px rgba(255,155,61,.6)}
 .tbl.on .tState.solo{background:#ffd27a;color:#3a2a00;box-shadow:none}.tbl.on .tState.prac{background:#38c6ff;color:#06253a;box-shadow:0 0 12px rgba(56,198,255,.6)}
 .tPlayers{display:flex;flex-direction:column;gap:5px;width:100%;flex:1;justify-content:safe center;min-height:0;overflow:hidden}
+.tbl .tPlayers:has(.tpBig){flex-direction:column;flex-wrap:nowrap;justify-content:center;gap:calc(var(--tf,24px)*.22)}
+.tpBig{width:100%;min-width:0;padding:0!important;background:none!important}.tpBig .dan{display:flex;max-width:none;width:100%;height:auto;padding:calc(var(--tf,24px)*.12) calc(var(--tf,24px)*.25);border-radius:calc(var(--tf,24px)*.35);font-size:var(--tf,24px)}
+.tpBig .dan i{display:none}.tpBig .dan .dTx b,.tpBig .dan .dTx small{font-size:1em!important;font-weight:900;color:#fff;line-height:1.12;text-overflow:clip}
 .tPlayers:has(.tpd){flex-direction:row;flex-wrap:wrap;align-content:center;justify-content:center;gap:calc(6px*var(--fs))}
 .tp.tpd{background:none;padding:0;border-radius:15px;justify-content:center}.tp.tpd .dan{cursor:grab}
 .tbl{container-type:inline-size}
@@ -422,7 +425,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:14px 0 0;padding
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const BOARD_VERSION='2.12',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const BOARD_VERSION='2.13',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const DEF_TICKER='Q24 당구장에 오신 것을 환영합니다.',OLD_TICKERS=['가브리엘 당구장에 오신 것을 환영합니다. 본 당구장은 정액제 당구장으로 4시간에 1만원, 그 이상은 1만 5천원입니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.','가브리엘 당구장에 오신 것을 환영합니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.'];
 /* 기본 배치 (매장 그림 기준, 배치 영역의 % 좌표) */
@@ -639,8 +642,9 @@ function renderPlayer(){
   row('입장',hhmmB(p.inAt)),row('이용 시간',durTx(Date.now()-p.inAt)),
   row('오늘 전적',sc?(sc.w||0)+'승 '+(sc.l||0)+'패':'점수판 연동 후 표시'),row('에버리지',sc?.avg!=null?Number(sc.avg).toFixed(3):'점수판 연동 후 표시'));
  const at=tableOf(p.id),go=$('pGo');
- go.replaceChildren(el('h3',{textContent:at?'지금 '+tLabel(at)+'에서 경기 중':'입장하기 · 빈 테이블을 고르세요'}),el('div',{className:'goGrid'},...[...cfg.tables].sort((a,b)=>a.no-b.no).map(t=>{const n=(A.tables[t.no]?.players||[]).length;
-  return el('button',{type:'button',disabled:n>0||!!at,onclick:()=>{if(toTable(t.no,[p.id])!==false){$('dlgP').close();render()}}},tLabel(t.no),el('small',{textContent:n?'경기 중 '+n+'명':'빈 테이블'}))})));
+ go.replaceChildren(el('h3',{textContent:at?'지금 '+tLabel(at)+'에서 경기 중 · 다른 테이블로 옮길 수 있음':'입장하기 · 갈 테이블을 고르세요'}),el('div',{className:'goGrid'},...[...cfg.tables].sort((a,b)=>a.no-b.no).map(t=>{const n=(A.tables[t.no]?.players||[]).length;
+  const full=n>=cfg.maxPer,here=at===t.no;
+  return el('button',{type:'button',disabled:full||here,onclick:()=>{$('dlgP').close();if(toTable(t.no,[p.id])!==false)render()}},tLabel(t.no),el('small',{textContent:here?'지금 여기':full?'꽉 참 ('+n+'명)':n?n+'명 있음 · 합류':'빈 테이블'}))})));
 }
 function openPlayer(p){pTarget=p.id;renderPlayer();$('pOut').disabled=false;$('dlgP').showModal();clearInterval(pTick);pTick=setInterval(()=>{if($('dlgP').open)renderPlayer();else clearInterval(pTick)},30000)}
 async function sendOut(id){
@@ -695,9 +699,17 @@ function fitTables(){
   box.classList.toggle('tight',ps<1);
  }
 }
-addEventListener('resize',()=>{clearTimeout(fitTables.t);fitTables.t=setTimeout(()=>{fitTables();fitDans()},150)});
-function fitDans(){for(const b of document.querySelectorAll('.dan.two .dTx b')){b.style.fontSize='';let f=parseFloat(getComputedStyle(b).fontSize)||18,n=0;while(b.scrollWidth>b.clientWidth&&f>9&&n++<16){f-=1;b.style.fontSize=f+'px'}}}
-function render(){_render();if(!drag?.moved){fitTables();fitDans()}}   // 그린 즉시 긴 닉네임은 단추 안에 맞게 줄임
+addEventListener('resize',()=>{clearTimeout(fitTables.t);fitTables.t=setTimeout(()=>{fitTables();fitDans();fitBig()},150)});
+function fitDans(){for(const b of document.querySelectorAll('.dan.two .dTx b')){if(b.closest('.tpBig'))continue;b.style.fontSize='';let f=parseFloat(getComputedStyle(b).fontSize)||18,n=0;while(b.scrollWidth>b.clientWidth&&f>9&&n++<16){f-=1;b.style.fontSize=f+'px'}}}
+function fitBig(){
+ for(const box of document.querySelectorAll('.tbl .tPlayers')){const its=[...box.querySelectorAll('.tpBig .dan')];if(!its.length)continue;
+  box.style.setProperty('--tf','10px');const W=box.clientWidth,H=box.clientHeight;if(!W||!H)continue;
+  const tx=its.flatMap(d=>[...d.querySelectorAll('.dTx b,.dTx small')]);
+  let lo=8,hi=Math.min(140,Math.floor(H/(its.length*2.6))+40);
+  for(let k=0;k<12&&hi-lo>1;k++){const f=(lo+hi)>>1;box.style.setProperty('--tf',f+'px');const ok=box.scrollHeight<=H+1&&tx.every(t=>t.scrollWidth<=t.clientWidth+1);if(ok)lo=f;else hi=f}
+  box.style.setProperty('--tf',lo+'px')}
+}
+function render(){_render();if(!drag?.moved){fitTables();fitDans();fitBig()}}   // 그린 즉시 긴 닉네임은 단추 안에 맞게 줄임
 function _render(){
  if(drag?.moved)return;
  cleanAssign();
@@ -754,7 +766,7 @@ function renderFloor(all,room){
   const felt=el('div',{className:'felt'},el('div',{className:'tNo',textContent:t.no}),el('div',{className:'tState'+(!isOn?'':ps.length===1?(a.practice?' prac':' solo'):' k-'+(a.type||'p')),textContent:st}));
   if(isOn){
 
-   const box=el('div',{className:'tPlayers'});for(const p of ps){const tp=el('div',{className:'tp tpd'+(p.rest?' rest':'')},dan(p,true,true));/* 휴식방과 같은 닉네임(핸디) 단추 · 종류 색 */bindDrag(tp,{ids:[p.id],label:p.disp,src:'table',no:t.no});box.append(tp)}
+   const box=el('div',{className:'tPlayers'});for(const p of ps){const tp=el('div',{className:'tp tpBig'+(p.rest?' rest':'')},dan(p,false,true));/* 휴식방과 같은 닉네임(핸디) 단추 · 종류 색 */bindDrag(tp,{ids:[p.id],label:p.disp,src:'table',no:t.no});box.append(tp)}
    const ms=Date.now()-(a.since||Date.now()),m=Math.floor(ms/60000);felt.append(box,el('div',{className:'tTime'},'⏱ ',el('span',{className:'tLong',textContent:durShort(ms)}),el('span',{className:'tShort',textContent:Math.floor(m/60)+':'+pad(m%60)})))}
   else felt.append(el('div',{className:'tEmptyTxt',innerHTML:'단추를<br>여기로 옮기면<br>바로 시작'}),el('div',{className:'balls',innerHTML:'<i style="background:#f4f4f4"></i><i style="background:#f2d23c"></i><i style="background:#e0392b"></i>'}));
   if(cfg.light?.on){const b=el('span',{className:'bulb',title:isOn?'전등 켜짐':'전등 꺼짐'});b.innerHTML=isOn?'<svg viewBox="0 0 24 24"><path d="M9 18h6v1.5a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 19.5z" fill="#cfd8dc"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" fill="#ffe27a"/></svg>':'<svg viewBox="0 0 24 24"><path d="M9 18h6v1.5a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 19.5z" fill="#5c6b70"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" fill="none" stroke="#6f8790" stroke-width="1.6"/></svg>';felt.append(b)}
