@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.26</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.27</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -801,7 +801,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.26',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.27',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2631,6 +2631,7 @@ const HQ=(()=>{
  const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
  async function sha256hex(t){const h=await crypto.subtle.digest('SHA-256',enc.encode(t));return[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}
  async function seal(o){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},aesKey,enc.encode(JSON.stringify(o)));return JSON.stringify({v:1,enc:1,iv:b64(iv),ct:b64(new Uint8Array(ct))})}
+ const hint=(s,h)=>{try{const o=JSON.parse(s);o.h=h;return JSON.stringify(o)}catch{return s}};   // 암호 밖 표시: 본사가 비밀번호 불일치를 알려 줄 수 있게 (기기 이름·앱만)
  async function unseal(s){const o=JSON.parse(s);if(!o.enc)throw Error('plain');return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},aesKey,unb64(o.ct))))}
  let libP=null;
  function loadLib(){if(window.mqtt)return Promise.resolve();if(libP)return libP;libP=(async()=>{for(const src of LIBS){try{await new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.crossOrigin='anonymous';const t=setTimeout(()=>{s.remove();no()},20000);s.onload=()=>{clearTimeout(t);ok()};s.onerror=()=>{clearTimeout(t);s.remove();no()};document.head.append(s)});if(window.mqtt)return}catch{}}throw Error('MQTT 라이브러리를 받지 못했습니다')})().catch(e=>{libP=null;throw e});return libP}
@@ -2659,7 +2660,7 @@ const HQ=(()=>{
  }
  async function onMsg(t,s){
   if(t===base+'/status'){try{const o=JSON.parse(s);hqOn=!!o.on;hqAt=o.at||Date.now();hqVer=o.ver||''}catch{}emit();return}
-  if(t.startsWith(base+'/res/')){const rid=t.slice(base.length+5),w=wait[rid];if(!w)return;let o;try{o=await unseal(s)}catch{o={ok:false,code:'bad_key',msg:'본사 비밀번호가 맞지 않습니다'}}clearTimeout(w.t);delete wait[rid];try{client.unsubscribe(t)}catch{}w.ok(o);return}
+  if(t.startsWith(base+'/res/')){const rid=t.slice(base.length+5),w=wait[rid];if(!w)return;let o;try{o=await unseal(s)}catch{o={ok:false,code:'bad_key',msg:'본사 비밀번호가 본사 PC와 다릅니다 (본사 PC에 로그인할 때 쓰는 본사 비밀번호와 같게 넣으세요)'}}clearTimeout(w.t);delete wait[rid];try{client.unsubscribe(t)}catch{}w.ok(o);return}
   if(t===base+'/ver'){let v=null;try{v=s?await unseal(s):null}catch{}VERMIN=v&&v.minVer&&typeof v.minVer==='object'?v.minVer:{};drawBc();return}
   if(t.startsWith(base+'/bc/')){if(!s){showBc(t.slice(base.length+4),null);return}let b;try{b=await unseal(s)}catch{return}showBc(t.slice(base.length+4),b);return}
   if(configured()&&t===base+'/x/'+cfg.store){let c;try{c=await unseal(s)}catch{return}await xfer(c);return}
@@ -2675,9 +2676,9 @@ const HQ=(()=>{
   if(hqOn===false)return{ok:false,code:'hq_off',msg:'본사 PC가 꺼져 있습니다'};
   const rid=opt.app.slice(0,3)+Date.now().toString(36)+Math.random().toString(36).slice(2,7),t=base+'/res/'+rid;
   return new Promise(ok=>{wait[rid]={ok,t:setTimeout(()=>{delete wait[rid];try{client?.unsubscribe(t)}catch{}ok({ok:false,code:'timeout',msg:'본사 PC 응답이 없습니다'})},ms)};
-   client.subscribe(t,{qos:1},async()=>{try{client.publish(base+'/req',await seal({rid,op,store:cfg.store,dev:devName(),hwid:opt.hwid(),app:opt.app,ver:opt.ver,...params}),{qos:1})}catch(e){clearTimeout(wait[rid]?.t);delete wait[rid];ok({ok:false,code:'error',msg:e.message})}})})}
+   client.subscribe(t,{qos:1},async()=>{try{client.publish(base+'/req',hint(await seal({rid,op,store:cfg.store,dev:devName(),hwid:opt.hwid(),app:opt.app,ver:opt.ver,...params}),{r:rid,a:opt.app,d:devName()}),{qos:1})}catch(e){clearTimeout(wait[rid]?.t);delete wait[rid];ok({ok:false,code:'error',msg:e.message})}})})}
  /* 상태 신호 (1분마다) */
- async function beat(){if(!online||!aesKey||!configured())return;let x={};try{x=opt.info()||{}}catch{}try{client.publish(base+'/hb',await seal({dev:devName(),store:cfg.store,hwid:opt.hwid(),app:opt.app,kind:opt.kind,ver:opt.ver,err:Date.now()-lastErrAt<30*60000?lastErr:'',at:Date.now(),...x}),{qos:0})}catch{}}
+ async function beat(){if(!online||!aesKey||!configured())return;let x={};try{x=opt.info()||{}}catch{}try{client.publish(base+'/hb',hint(await seal({dev:devName(),store:cfg.store,hwid:opt.hwid(),app:opt.app,kind:opt.kind,ver:opt.ver,err:Date.now()-lastErrAt<30*60000?lastErr:'',at:Date.now(),...x}),{a:opt.app,d:devName(),v:opt.ver}),{qos:0})}catch{}}
  /* ---- 원격 명령 ---- */
  let done=[];try{done=JSON.parse(ls.get(DONE_KEY))||[]}catch{}
  /* 백업 주고받기 (본사 ↔ 이 기기): 잘게 나눠 암호화해서 보냄 · 빠진 조각은 다시 */
