@@ -382,7 +382,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:14px 0 0;padding
  </fieldset>
  <fieldset><legend>🏢 본사 연결 (Q24 본사 PC)</legend>
   <label class="check" style="margin-top:6px"><input id="hqOn" type="checkbox"><span>본사 연결 사용 · 본사가 이 현황판 상태를 보고 원격 점검·공지를 보냅니다</span></label>
-  <div class="grid2"><label>매장번호 (본사 발급)<input id="hqStore" placeholder="예: Q24-0001" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><label>본사 코드<input id="hqCode" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div>
+  <div class="grid2"><label>매장 코드 <small style="opacity:.7">(위 매장 코드를 따름)</small><input id="hqStore" readonly tabindex="-1" style="opacity:.75" autocomplete="off"></label><label>본사 코드<input id="hqCode" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div>
   <label>본사 비밀번호<input autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore class="secret" id="hqPass" type="text"></label>
   <div class="row" style="flex-wrap:wrap"><button type="button" id="hqSave" class="small primary">저장하고 연결</button><button type="button" id="hqPing" class="small">본사 응답 확인</button><button type="button" id="hqDev" class="small">이 현황판 본사 등록</button></div>
   <p class="hint" id="hqStatus" style="font-weight:700;margin:6px 0 0">본사 연결 꺼짐</p>
@@ -425,7 +425,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:14px 0 0;padding
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const BOARD_VERSION='2.15',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const BOARD_VERSION='2.17',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const DEF_TICKER='Q24 당구장에 오신 것을 환영합니다.',OLD_TICKERS=['가브리엘 당구장에 오신 것을 환영합니다. 본 당구장은 정액제 당구장으로 4시간에 1만원, 그 이상은 1만 5천원입니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.','가브리엘 당구장에 오신 것을 환영합니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.'];
 /* 기본 배치 (매장 그림 기준, 배치 영역의 % 좌표) */
@@ -975,7 +975,7 @@ async function connect(){
  try{await loadLib();await deriveKey();base='q24/v1/'+(await sha256hex('q24:'+cfg.site.trim())).slice(0,20)}catch(e){conn('err',e.message);setTimeout(()=>{if(my===gen)connect()},30000);return}
  if(my!==gen)return;
  const c=mqtt.connect(cfg.broker,{clientId:'q24brd_'+Math.random().toString(16).slice(2,10),clean:true,keepalive:30,reconnectPeriod:5000,connectTimeout:15000});client=c;
- c.on('connect',()=>{if(my!==gen)return;online=true;conn('on','연결됨');cfgSeen=false;c.subscribe([base+'/state',base+'/board',base+'/boardcfg',base+'/status',base+'/score/#',base+'/ledger',base+'/members',base+'/mcfg',base+'/bk/req'],{qos:1});setTimeout(()=>{if(my===gen){pubBoard();syncLights(true);if(!cfgSeen&&cfg.cfgAt)pubCfg()}},3000)});
+ c.on('connect',()=>{if(my!==gen)return;online=true;conn('on','연결됨');cfgSeen=false;c.subscribe([base+'/state',base+'/board',base+'/boardcfg',base+'/status',base+'/score/#',base+'/ledger',base+'/members',base+'/mcfg',base+'/bk/req',base+'/move'],{qos:1});setTimeout(()=>{if(my===gen){pubBoard();syncLights(true);if(!cfgSeen&&cfg.cfgAt)pubCfg()}},3000)});
  c.on('reconnect',()=>{if(my===gen)conn('warn','다시 연결 중…')});
  c.on('offline',()=>{if(my===gen){online=false;conn('err','연결 끊김')}});
  c.on('error',e=>{if(my===gen)conn('err','오류')});
@@ -985,6 +985,7 @@ async function connect(){
   if(sub.startsWith('score/')){let o=null;try{o=JSON.parse(text);if(o&&o.enc!=null&&o.v)o=await unseal(text)}catch{return}onScore(sub.slice(6),o);return}
   let o;try{o=await unseal(text)}catch{badMsg(sub,text);return}
   if(!keyOk){keyOk=true;conn('on','연결됨');const pend=badPend;badPend=[];for(const [s0,t0] of pend)badMsg(s0,t0)}
+  if(sub==='move'){if(o?.type==='move'&&o.to&&o.from===String(cfg.site||'').trim()&&o.to!==o.from){toast('업주 웹에서 매장 코드를 '+o.to+'(으)로 바꿨습니다 · 따라 바꾸고 다시 엽니다',5000);setTimeout(()=>{cfg.site=o.to;saveCfg();try{if(/^Q24-\d{4}$/.test(o.to))HQ.save({store:o.to})}catch{}setTimeout(()=>location.reload(),800)},1500)}return}
   if(sub==='state'){const first=!state.at;state={open:o.open||[],at:o.at||Date.now()};BK.state=o;render();if(first)pubBoard();bkTick()}
   else if(sub==='ledger'){const g0=JSON.stringify(BK.ledger?.grp||{});BK.ledger=o;bkTick();if(JSON.stringify(o?.grp||{})!==g0&&!editing)render()}else if(sub==='members'){BK.members=o?.list||null}else if(sub==='mcfg'){BK.mcfg=o}
   else if(sub==='bk/req'){bkReq(o);return}
@@ -1252,9 +1253,9 @@ const HQ=(()=>{
 /* ===== 현황판 ↔ 본사 PC 연결 (v2.11) · 본사 설정을 켜지 않으면 아무 것도 바뀌지 않음 ===== */
 const HQ_DEV_ID=(()=>{try{let d=localStorage.getItem('q24DevId');if(!d){d=[...crypto.getRandomValues(new Uint8Array(4))].map(b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('q24DevId',d)}return d}catch{return 'nodevid'}})();
 function hqStatusUi(st){const e=$('hqStatus');if(!e)return;st=st||HQ.state();
- e.textContent=!st.on?'본사 연결 꺼짐':!st.configured?'⚠ 매장번호(Q24-0000 형식)·본사 코드·본사 비밀번호를 넣어 주세요':!st.online?'⏳ 본사 연결 중…':st.hq==='off'?'⚠ 본사 PC가 꺼져 있습니다':'✅ 본사 연결됨 · 매장 '+st.store+' · 이 현황판 '+(st.dev||'미등록 → [이 현황판 본사 등록]');
+ e.textContent=!st.on?'본사 연결 꺼짐':!st.configured?'⚠ 매장 코드(Q24-0000 형식)·본사 코드·본사 비밀번호를 넣어 주세요':!st.online?'⏳ 본사 연결 중…':st.hq==='off'?'⚠ 본사 PC가 꺼져 있습니다':'✅ 본사 연결됨 · 매장 '+st.store+' · 이 현황판 '+(st.dev||'미등록 → [이 현황판 본사 등록]');
  e.style.color=/⚠/.test(e.textContent)?'#ff8a80':/✅/.test(e.textContent)?'#6ee7b7':''}
-function hqFill(){const c=HQ.config();$('hqOn').checked=c.on;$('hqStore').value=c.store||(/^Q24-\d{4}$/i.test(cfg.site||'')?cfg.site.toUpperCase():'');$('hqCode').value=c.code;$('hqPass').value=c.pass;$('hqHw').textContent=HQ_DEV_ID;hqStatusUi()}
+function hqFill(){const c=HQ.config();$('hqOn').checked=c.on;$('hqStore').value=hqSiteDefault()||c.store||'';$('hqCode').value=c.code;$('hqPass').value=c.pass;$('hqHw').textContent=HQ_DEV_ID;hqStatusUi()}
 HQ.init({app:'board',label:'현황판',kind:'B',ver:BOARD_VERSION,hwid:()=>HQ_DEV_ID,
  info:()=>({site:cfg.site,online,tables:(cfg.tables||[]).length,inNow:(state.open||[]).length,demo:!!cfg.demo}),
  handles:['reload','update','getLog','getInfo','message','lock','unlock','setConfig'],
@@ -1264,8 +1265,10 @@ HQ.init({app:'board',label:'현황판',kind:'B',ver:BOARD_VERSION,hwid:()=>HQ_DE
   if(k==='speed'&&['70','110','160'].includes(v)){cfg.speed=+v;saveCfg();try{setupTicker()}catch{}return{ok:true,result:'속도 '+v}}
   return{ok:false,result:'현황판에서 바꿀 수 있는 키: ticker, speed(70/110/160)'}},
  onState:hqStatusUi});
+function hqSiteDefault(){const s=String(cfg.site||'').trim().toUpperCase();return /^Q24-\d{4}$/.test(s)?s:''}
+setTimeout(()=>{try{const s=hqSiteDefault();if(s&&HQ.config().store!==s)HQ.save({store:s})}catch{}},800);   // 본사 연결의 매장 코드 = 이 기기의 매장 코드
 $('hqSave').onclick=()=>{const store=$('hqStore').value.trim().toUpperCase(),old=HQ.config();
- if($('hqOn').checked&&!/^Q24-\d{4}$/.test(store))return toast('매장번호는 Q24-0001 형식으로 넣어 주세요.');
+ if($('hqOn').checked&&!/^Q24-\d{4}$/.test(store))return toast('매장 코드는 Q24-0001 형식으로 넣어 주세요.');
  HQ.save({on:$('hqOn').checked,store,code:$('hqCode').value.trim(),pass:$('hqPass').value,broker:cfg.broker||DEF_BROKER,dev:store===old.store?old.dev:''});toast($('hqOn').checked?'본사 연결을 저장했습니다.':'본사 연결을 껐습니다.');hqStatusUi()};
 $('hqPing').onclick=async()=>{const t=Date.now(),r=await HQ.req('ping',{},8000,true);toast(r.ok?'본사 PC 응답 · '+(Date.now()-t)+'ms':'본사 응답 없음: '+r.msg)};
 $('hqDev').onclick=async()=>{if(!HQ.configured())return toast('본사 연결을 먼저 저장해 주세요.');let r=await HQ.req('deviceRegister',{kind:'B',ver:BOARD_VERSION,place:'현황판'});
