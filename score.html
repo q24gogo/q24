@@ -1642,7 +1642,7 @@ const HQ=(()=>{
 
 /* ===== 점수판 ↔ 본사 PC 연결 (v2.00) · 본사 설정을 켜지 않으면 아무 것도 바뀌지 않음 =====
    이 점수판 = 테이블 기기 S (예: Q24-0001-T003-S01) · 테이블 번호는 [매장 · 테이블]의 번호 */
-const SCORE_VERSION='2.04';
+const SCORE_VERSION='2.05';
 const HQ_DEV_ID=(()=>{try{let d=localStorage.getItem('q24DevId');if(!d){d=[...crypto.getRandomValues(new Uint8Array(4))].map(b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('q24DevId',d)}return d}catch{return 'nodevid'}})();
 const hqEsc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function hqStatusText(st){st=st||HQ.state();return !st.on?'본사 연결 꺼짐':!st.configured?'⚠ 매장 코드(Q24-0000 형식)·본사 코드·본사 비밀번호를 넣어 주세요':!st.online?'⏳ 본사 연결 중…':st.hq==='off'?'⚠ 본사 PC가 꺼져 있습니다':'✅ 본사 연결됨 · 매장 '+st.store+' · 이 점수판 '+(st.dev||'미등록 → [이 점수판 본사 등록]')}
@@ -1655,7 +1655,7 @@ CUSTOM.hq=()=>{const c=HQ.config(),inp=(id,v,ph,secret)=>`<input id="${id}" clas
  <div class="arow"><div class="l"><b>매장 코드</b><small>본사에서 받은 코드 · 예: Q24-0001</small></div><div class="c">${inp('hqStore',c.store,'Q24-0001')}</div></div>
  <div class="arow"><div class="l"><b>본사 코드</b></div><div class="c">${inp('hqCode',c.code,'본사 코드')}</div></div>
  <div class="arow"><div class="l"><b>본사 비밀번호</b></div><div class="c">${inp('hqPass',c.pass,'본사 비밀번호',1)}</div></div>
- <div class="arow"><div class="l"><b>이 점수판</b><small>테이블 ${S.store.table}번 · 기기 고유번호 ${HQ_DEV_ID} · 점수판 v${SCORE_VERSION}</small></div><div class="c"><button class="btn pri" data-x="hqSave">저장하고 연결</button><button class="btn" data-x="hqPing">본사 응답 확인</button><button class="btn" data-x="hqDev">이 점수판 본사 등록</button></div></div>
+ <div class="arow"><div class="l"><b>이 점수판</b><small>테이블 ${S.store.table}번 · 기기 고유 ID ${HQ_DEV_ID} · 점수판 v${SCORE_VERSION}</small></div><div class="c"><button class="btn pri" data-x="hqSave">저장하고 연결</button><button class="btn" data-x="hqPing">본사 응답 확인</button><button class="btn" data-x="hqDev">이 점수판 본사 등록</button></div></div>
  <div class="arow"><div class="l"><b>상태</b></div><div class="c"><span id="hqStatus" style="font-size:1.5rem;font-weight:700">${hqEsc(hqStatusText())}</span></div></div>`};
 document.getElementById('aCont').addEventListener('click',async e=>{const x=e.target.closest('[data-x^="hq"]');if(!x)return;const a=x.dataset.x;if(a==='hqTg'){x.classList.toggle('on');return}const v=id=>(document.getElementById(id)?.value||'').trim();
  if(a==='hqSave'){const store=v('hqStore').toUpperCase(),on=document.getElementById('hqOn').classList.contains('on'),old=HQ.config();if(on&&!/^Q24-\d{4}$/.test(store))return toast('매장 코드는 Q24-0001 형식',1);

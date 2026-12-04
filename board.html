@@ -386,7 +386,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:14px 0 0;padding
   <label>본사 비밀번호<input autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore class="secret" id="hqPass" type="text"></label>
   <div class="row" style="flex-wrap:wrap"><button type="button" id="hqSave" class="small primary">저장하고 연결</button><button type="button" id="hqPing" class="small">본사 응답 확인</button><button type="button" id="hqDev" class="small">이 현황판 본사 등록</button></div>
   <p class="hint" id="hqStatus" style="font-weight:700;margin:6px 0 0">본사 연결 꺼짐</p>
-  <p class="hint" style="margin:2px 0 0">기기 고유번호 <b id="hqHw"></b> · 끄면 예전과 똑같이 동작합니다.</p>
+  <p class="hint" style="margin:2px 0 0">기기 고유 ID <b id="hqHw"></b> · 끄면 예전과 똑같이 동작합니다.</p>
  </fieldset>
  <fieldset><legend>관리자 원격 모니터링</legend>
   <label class="check" style="margin-top:10px"><input id="sRemote" type="checkbox"><span>관리자 웹(🎱 경기 현황)에 테이블·대기 정보 보내기</span></label>
@@ -425,7 +425,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:14px 0 0;padding
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const BOARD_VERSION='2.17',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const BOARD_VERSION='2.18',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const DEF_TICKER='Q24 당구장에 오신 것을 환영합니다.',OLD_TICKERS=['가브리엘 당구장에 오신 것을 환영합니다. 본 당구장은 정액제 당구장으로 4시간에 1만원, 그 이상은 1만 5천원입니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.','가브리엘 당구장에 오신 것을 환영합니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.'];
 /* 기본 배치 (매장 그림 기준, 배치 영역의 % 좌표) */
@@ -455,7 +455,7 @@ if(OLD_TICKERS.includes(cfg.ticker)){cfg.ticker=DEF_TICKER;saveCfgSoon=true}
 if(String(cfg.ticker||'').includes('가브리엘 당구장')){cfg.ticker=String(cfg.ticker).split('가브리엘 당구장').join('Q24 당구장');saveCfgSoon=true}   // 예전 매장 이름 → Q24
 if(!cfg.boardVer3){if(!cfg.maxPer||cfg.maxPer<6)cfg.maxPer=6;cfg.boardVer3=1;saveCfgSoon=true}
 if(typeof cfg.demo!=='boolean')cfg.demo=!cfg.site;   // 처음 실행(저장된 설정 없음)에만 데모 · 한 번 정하면 업데이트해도 그대로
-let A=Object.assign({tables:{},at:0},loadJ(ASG_KEY,{}));   // 테이블 배정 {번호:{players:[회원번호],since}}
+let A=Object.assign({tables:{},at:0},loadJ(ASG_KEY,{}));   // 테이블 배정 {번호:{players:[회원 코드],since}}
 const DEVICE=(()=>{let d=localStorage.getItem('q24BoardDev');if(!d){d='B'+Math.random().toString(36).slice(2,8);localStorage.setItem('q24BoardDev',d)}return d})();
 function saveCfg(){try{localStorage.setItem(CFG_KEY,JSON.stringify(cfg))}catch{}}
 if(saveCfgSoon)saveCfg();
@@ -540,7 +540,7 @@ function saveAssign(){A.at=Date.now();A.dev=DEVICE;if(!cfg.demo){try{localStorag
  현황판은 HTTPS 페이지라 공유기 안의 ESP32(http://192.168…)로 직접 보낼 수 없음 → 같은 MQTT 브로커로 보냄.
  ESP32 는 <채널>/light/# 를 구독해서 받은 code 를 433MHz 로 송신.
  메시지(평문 JSON, retain): {"table":3,"state":"on","code":"...","at":1700000000000}
- 점수판 → 현황판: <채널>/score/<테이블번호> 로 {"type":"end"} → 그 테이블 "경기 끝 · 정리 중" 표시 (이름은 남김, 다음 분이 누르면 비워짐) */
+ 점수판 → 현황판: <채널>/score/<테이블 번호> 로 {"type":"end"} → 그 테이블 "경기 끝 · 정리 중" 표시 (이름은 남김, 다음 분이 누르면 비워짐) */
 let lights=loadJ(LIGHT_KEY,{});
 function lightTopic(no){return base+'/light/'+no}
 function sendLight(no,st,force){
@@ -1075,7 +1075,7 @@ function fillLightRows(){
  if(!base){inf.append('매장 코드로 연결되면 ESP32·점수판이 쓸 주소(토픽)가 여기에 나옵니다.');return}
  inf.append('브로커: ',el('span',{className:'code',textContent:cfg.broker}),'ESP32가 구독할 토픽 (전등 명령):',el('span',{className:'code',textContent:base+'/light/#'}),
   '받는 내용 예: ',el('span',{className:'code',textContent:'{"table":3,"state":"on","code":"5592371","at":1700000000000}'}),
-  '점수판이 경기 종료를 보낼 토픽:',el('span',{className:'code',textContent:base+'/score/<테이블번호>   내용: {"type":"end"}'}),
+  '점수판이 경기 종료를 보낼 토픽:',el('span',{className:'code',textContent:base+'/score/<테이블 번호>   내용: {"type":"end"}'}),
   '※ 현황판은 HTTPS 웹페이지라 공유기 안의 ESP32 주소로 직접 보낼 수 없어서, 같은 MQTT 브로커를 거쳐 보냅니다. 전등 명령은 retain 으로 남아 ESP32가 재부팅해도 마지막 상태를 받습니다.');
 }
 function readLightRows(){const codes={};for(const i of $('sLtRows').querySelectorAll('input[data-no]')){const n=i.dataset.no;(codes[n]=codes[n]||{})[i.dataset.k]=i.value.trim()}return codes}
