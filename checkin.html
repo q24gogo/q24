@@ -334,7 +334,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
  <button id="openSettings" class="gear" type="button" aria-label="설정 열기"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .2.3.4.5.4h4c.2 0 .5-.2.5-.4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button></div></header>
 <main>
 <div class="camCol">
- <div class="camera" id="cameraBox"><video id="video" autoplay playsinline muted></video><canvas id="overlayCanvas"></canvas>
+ <div class="camera" id="cameraBox"><video id="video" autoplay playsinline muted disablepictureinpicture></video><canvas id="overlayCanvas"></canvas>
   <div class="overlay" id="placeholder"><div class="oval"></div><span id="phText">카메라를 준비하고 있습니다…</span><div><button id="camBtn" class="camBtn" type="button" hidden>📷 카메라 켜기</button></div></div>
   <div class="welcome" id="welcome" hidden><strong id="welcomeText"></strong><span id="welcomeSub"></span><button id="notMe" type="button" hidden style="margin-top:10px;min-height:40px;background:#fff;color:#7a2e1f;border:0">제가 아니에요</button></div>
   <div id="inapp" class="status error inapp" hidden><span id="inappText"></span><div class="row" style="margin-top:10px"><button id="openExternal" class="primary" type="button">Chrome / Safari로 열기</button><button id="copyUrl" type="button">주소 복사</button></div></div>
@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.21</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.23</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -659,6 +659,11 @@ const Remote=(()=>{
    const id=Object.keys(visits.open).find(k=>visits.open[k].key===cmd.key);
    if(id){const v=visits.open[id];undoVisit(id);res={ok:true,visit:v};toast('관리자 입실 취소 · '+(v.nick||v.name)+' 님')}else res={ok:false,reason:'입실 기록 없음'};
   }else if(cmd.type==='sync'){pushState();pushMembers();res={ok:true}}
+  else if(cmd.type==='tbBackup'){
+   if(!db)res={ok:false,reason:'회원 저장소가 아직 열리지 않음'};else if(Date.now()-(cmd.at||0)>180000)res={ok:false,reason:'오래된 요청'};
+   else{const s=JSON.stringify(tbBuild()),CH=20000,n=Math.ceil(s.length/CH),rid=String(cmd.rid||'');
+    for(let i=0;i<n;i++){client.publish(base+'/tbk/'+rid,await seal({rid,i,n,d:s.slice(i*CH,(i+1)*CH)}),{qos:1});if(i%10===9)await new Promise(r=>setTimeout(r,60))}
+    store.set(TB_LAST,String(Date.now()));try{tbLastShow()}catch{}res={ok:true,n,size:s.length,members:members.length};toast('관리자 웹으로 인식기 백업을 보냈습니다 · 회원 '+members.length+'명')}}
   else if(cmd.type==='suggReply'||cmd.type==='suggDone'){res=window.MG?.suggCmd?window.MG.suggCmd(cmd):{ok:false,reason:'회원 웹 꺼짐'}}
   else if(cmd.type==='restore'){const v=cmd.visit||{};if(!v.id||!members.some(m=>m.id===v.id))res={ok:false,reason:'등록 회원 아님'};else if(visits.open[v.id])res={ok:false,reason:'이미 입실 중'};else{visits.open[v.id]={...v,restoredAt:Date.now()};saveVisits();renderMembers();renderInCount();event({type:'restore',visit:visits.open[v.id]});res={ok:true,visit:visits.open[v.id]};toast('관리자 입실 되살리기 · '+(v.nick||v.name)+' 님')}}
   else if(cmd.type==='checkin'){   // 🧪 임시: 관리자 강제 입실 (테스트용)
@@ -794,7 +799,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.21',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.23',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -1049,11 +1054,14 @@ window.addEventListener('resize',()=>drawOverlay(lastDraw));
 const TB_LAST='q24CheckinLastBk';
 const tbKeys=()=>Object.keys(localStorage).filter(k=>!/^q24Admin|^cue24\.|^q24Board|^q24Mem/.test(k)&&k!==TB_LAST);
 function tbLastShow(){const t=+store.get(TB_LAST)||0;$('tbLast').textContent=t?'마지막 백업: '+new Date(t).toLocaleString('ko-KR')+' · 회원 '+members.length+'명':'⚠ 아직 이 기기에서 백업한 적이 없습니다 · 회원 '+members.length+'명'}
-$('tbExport').onclick=()=>{
- if(!db){toast('회원 저장소가 아직 열리지 않았습니다.');return}
+function tbBuild(){
  const ls={};for(const k of tbKeys())ls[k]=localStorage.getItem(k);
  let site='';try{site=JSON.parse(localStorage.getItem(REMOTE_KEY)||'{}').site||''}catch{}
- const o={type:'q24-checkin-backup',v:1,appVer:VERSION,at:Date.now(),atText:new Date().toLocaleString('ko-KR'),site,counts:{members:members.length,open:Object.keys(visits.open||{}).length},members,ls};
+ return{type:'q24-checkin-backup',v:1,appVer:VERSION,at:Date.now(),atText:new Date().toLocaleString('ko-KR'),site,counts:{members:members.length,open:Object.keys(visits.open||{}).length},members,ls};
+}
+$('tbExport').onclick=()=>{
+ if(!db){toast('회원 저장소가 아직 열리지 않았습니다.');return}
+ const o=tbBuild(),site=o.site;
  const d=new Date(),ts=d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:'application/json'}));a.download='Q24_인식기백업_'+(site||'매장').replace(/[\\/:*?"<>|\s]+/g,'_')+'_'+ts+'.json';document.body.append(a);a.click();a.remove();
  store.set(TB_LAST,String(Date.now()));tbLastShow();toast('인식기 백업 파일을 저장했습니다 · 회원 '+members.length+'명');
@@ -2111,10 +2119,11 @@ async function requestWakeLock(){
  catch(e){$('wake').textContent='요청 실패: '+e.message}finally{wakeRequesting=false}
 }
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){window.speechSynthesis?.cancel();if(stream||starting)stopCamera('화면을 벗어나 카메라를 일시 중지했습니다.')}
+ if(document.hidden){try{if(document.pictureInPictureElement)document.exitPictureInPicture()}catch{}window.speechSynthesis?.cancel();if(stream||starting)stopCamera('화면을 벗어나 카메라를 일시 중지했습니다.')}
  else{nextRetryAt=0;startCamera();requestWakeLock()}
 });
-window.addEventListener('pagehide',()=>stopCamera());
+window.addEventListener('pagehide',()=>{try{if(document.pictureInPictureElement)document.exitPictureInPicture()}catch{}stopCamera()});
+try{$('video').disablePictureInPicture=true}catch{}
 setInterval(()=>{
  if(document.hidden)return;
  rollDay();
