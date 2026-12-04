@@ -183,7 +183,7 @@ body.dragging .roomBox,body.dragging .waitBox,body.picking .roomBox,body.picking
 .tPlayers{display:flex;flex-direction:column;gap:5px;width:100%;flex:1;justify-content:safe center;min-height:0;overflow:hidden}
 .tbl .tPlayers:has(.tpBig){flex-direction:column;flex-wrap:nowrap;justify-content:center;gap:calc(var(--tf,24px)*.22)}
 .tpBig{width:100%;min-width:0;padding:0!important;background:none!important}.tpBig .dan{display:flex;max-width:none;width:100%;height:auto;padding:calc(var(--tf,24px)*.12) calc(var(--tf,24px)*.25);border-radius:calc(var(--tf,24px)*.35);font-size:var(--tf,24px)}
-.tpBig .dan i{display:none}.tpBig .dan .dTx b,.tpBig .dan .dTx small{font-size:1em!important;font-weight:900;color:#fff;line-height:1.12;text-overflow:clip}
+.tpBig .dan i{display:none}.tpBig .dan .dTx b,.tpBig .dan .dTx small{font-size:var(--nf,1em)!important;font-weight:900;color:#fff;line-height:calc(var(--tf,24px)*1.12);height:calc(var(--tf,24px)*1.12);text-overflow:clip}
 .tPlayers:has(.tpd){flex-direction:row;flex-wrap:wrap;align-content:center;justify-content:center;gap:calc(6px*var(--fs))}
 .tp.tpd{background:none;padding:0;border-radius:15px;justify-content:center}.tp.tpd .dan{cursor:grab}
 .tbl{container-type:inline-size}
@@ -425,7 +425,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:14px 0 0;padding
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const BOARD_VERSION='2.14',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const BOARD_VERSION='2.15',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const DEF_TICKER='Q24 당구장에 오신 것을 환영합니다.',OLD_TICKERS=['가브리엘 당구장에 오신 것을 환영합니다. 본 당구장은 정액제 당구장으로 4시간에 1만원, 그 이상은 1만 5천원입니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.','가브리엘 당구장에 오신 것을 환영합니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.'];
 /* 기본 배치 (매장 그림 기준, 배치 영역의 % 좌표) */
@@ -588,13 +588,10 @@ function toWait(ids,gid){
    // 정액: 앞선 정액 1인 대기조가 있으면 새 조를 못 만들고 그 조로 자동 합류
    // 정액팀·시간팀: 1인 대기조가 있어도 새 1인 대기조를 만들 수 있음 (같이 하려면 그 조 위에 놓기)
    if(cur&&cur.members.length===1)continue;   // 이미 혼자 대기 중 → 그대로 (순서 유지)
-   if(T==='p'){
-    g=A.groups.find(x=>x.type==='p'&&x.members.length===1&&x.members[0]!==id)||null;
-    if(g)toast('정액 1인 대기조가 있어 그 조로 들어갑니다 · '+names(g.members)+' 님과 매치',4000)}
   }
   detach(id);
   if(g){g=A.groups.find(x=>x.id===g.id)||g;if(!A.groups.includes(g))A.groups.push(g);g.members.push(id)}
-  else{A.groups.push({id:'G'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),type:T,members:[id],at:Date.now()});toast(TYPES[T].name+' 대기조를 새로 만들었습니다 · 상대를 기다리는 중',3500)}
+  else{A.groups.push({id:'G'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),type:T,members:[id],at:Date.now()});toast(names([id])+' 님 · '+TYPES[T].name+' 1인 대기 · 상대를 기다리는 중',3500)}
  }
  saveAssign();return true;
 }
@@ -614,9 +611,7 @@ function toTable(no,ids,gid){
   const tt=A.tables[no]||{players:[],since:Date.now()};if(tt.players.length<=1)tt.since=Date.now();tt.type=tt.players.length===1?(tt.type||type):type;tt.players.push(...ids);delete tt.practice;A.tables[no]=tt;
   saveAssign();toast('🎱 '+names(ids)+' 님 → '+no+'번 테이블');render();return true};
  if(!busy)return go();
- if(ended){endGame(no,'',true);return go()}
- askBusy(no,()=>{endGame(no,'',true);go()},()=>go());
- return null;
+ toast(no+'번 테이블은 '+(t.players.length)+'명이 경기 중입니다. 빈 테이블이나 1명 있는 테이블로 가세요.',4000);return false;
 }
 function tnMap(){return{names:{},at:0}}
 const tNameOf=no=>'';
@@ -643,8 +638,9 @@ function renderPlayer(){
   row('오늘 전적',sc?(sc.w||0)+'승 '+(sc.l||0)+'패':'점수판 연동 후 표시'),row('에버리지',sc?.avg!=null?Number(sc.avg).toFixed(3):'점수판 연동 후 표시'));
  const at=tableOf(p.id),go=$('pGo');
  go.replaceChildren(el('h3',{textContent:at?'지금 '+tLabel(at)+'에서 경기 중 · 다른 테이블로 옮길 수 있음':'입장하기 · 갈 테이블을 고르세요'}),el('div',{className:'goGrid'},...[...cfg.tables].sort((a,b)=>a.no-b.no).map(t=>{const n=(A.tables[t.no]?.players||[]).length;
-  const full=n>=cfg.maxPer,here=at===t.no;
-  return el('button',{type:'button',disabled:full||here,onclick:()=>{$('dlgP').close();if(toTable(t.no,[p.id])!==false)render()}},tLabel(t.no),el('small',{textContent:here?'지금 여기':full?'꽉 참 ('+n+'명)':n?n+'명 있음 · 합류':'빈 테이블'}))})));
+  const full=n>=2,here=at===t.no;   // 빈 테이블·1명 있는 테이블만
+  return el('button',{type:'button',disabled:full||here,onclick:()=>{$('dlgP').close();if(toTable(t.no,[p.id])!==false)render()}},tLabel(t.no),el('small',{textContent:here?'지금 여기':full?'경기 중 ('+n+'명)':n?'1명 있음 · 합류':'빈 테이블'}))})),
+  (()=>{const g=groupOf(p.id),solo=g&&g.members.length===1;return el('button',{type:'button',className:'goWait',disabled:!!solo,style:'margin-top:10px;width:100%;padding:12px;font-size:1.05em;font-weight:800',onclick:()=>{$('dlgP').close();if(toWait([p.id],null)!==false)render()}},solo?'⏳ 대기방에서 1인 대기 중':'⏳ 대기방에 1인 대기')})());
 }
 function openPlayer(p){pTarget=p.id;renderPlayer();$('pOut').disabled=false;$('dlgP').showModal();clearInterval(pTick);pTick=setInterval(()=>{if($('dlgP').open)renderPlayer();else clearInterval(pTick)},30000)}
 async function sendOut(id){
@@ -702,12 +698,18 @@ function fitTables(){
 addEventListener('resize',()=>{clearTimeout(fitTables.t);fitTables.t=setTimeout(()=>{fitTables();fitDans();fitBig()},150)});
 function fitDans(){for(const b of document.querySelectorAll('.dan.two .dTx b')){if(b.closest('.tpBig'))continue;b.style.fontSize='';let f=parseFloat(getComputedStyle(b).fontSize)||18,n=0;while(b.scrollWidth>b.clientWidth&&f>9&&n++<16){f-=1;b.style.fontSize=f+'px'}}}
 function fitBig(){
+ const list=[];
  for(const box of document.querySelectorAll('.tbl .tPlayers')){const its=[...box.querySelectorAll('.tpBig .dan')];if(!its.length)continue;
+  for(const d of its)d.style.removeProperty('--nf');
   box.style.setProperty('--tf','10px');const W=box.clientWidth,H=box.clientHeight;if(!W||!H)continue;
-  const tx=its.flatMap(d=>[...d.querySelectorAll('.dTx b,.dTx small')]);
   let lo=8,hi=Math.min(140,Math.floor(H/(its.length*2.6))+40);
-  for(let k=0;k<12&&hi-lo>1;k++){const f=(lo+hi)>>1;box.style.setProperty('--tf',f+'px');const ok=box.scrollHeight<=H+1&&tx.every(t=>t.scrollWidth<=t.clientWidth+1);if(ok)lo=f;else hi=f}
-  box.style.setProperty('--tf',lo+'px')}
+  for(let k=0;k<12&&hi-lo>1;k++){const f=(lo+hi)>>1;box.style.setProperty('--tf',f+'px');if(box.scrollHeight<=H+1)lo=f;else hi=f}
+  list.push({box,its,n:its.length,f:Math.min(lo,Math.floor(W/4.6))})}   // 높이에 맞고, 닉네임 4글자가 한 줄에 들어가는 크기
+ if(!list.length)return;
+ const two=list.filter(x=>x.n<=2),base=Math.min(...(two.length?two:list).map(x=>x.f));   // 1~2명 테이블은 모두 같은 크기
+ for(const x of list){const f=x.n<=2?base:Math.min(x.f,base);x.box.style.setProperty('--tf',f+'px');
+  for(const d of x.its){let s=1;for(const t of d.querySelectorAll('.dTx b,.dTx small'))if(t.scrollWidth>t.clientWidth+1)s=Math.min(s,t.clientWidth/t.scrollWidth);
+   if(s<1)d.style.setProperty('--nf',Math.max(.3,Math.floor(s*100)/100-.03)+'em')}}   // 긴 닉네임: 닉네임·핸디를 같이 줄여 한 줄 (단추 크기는 그대로)
 }
 function render(){_render();if(!drag?.moved){fitTables();fitDans();fitBig()}}   // 그린 즉시 긴 닉네임은 단추 안에 맞게 줄임
 function _render(){
@@ -770,7 +772,7 @@ function renderFloor(all,room){
    const ms=Date.now()-(a.since||Date.now()),m=Math.floor(ms/60000);felt.append(box,el('div',{className:'tTime'},'⏱ ',el('span',{className:'tLong',textContent:durShort(ms)}),el('span',{className:'tShort',textContent:Math.floor(m/60)+':'+pad(m%60)})))}
   else felt.append(el('div',{className:'tEmptyTxt',innerHTML:'단추를<br>여기로 옮기면<br>바로 시작'}),el('div',{className:'balls',innerHTML:'<i style="background:#f4f4f4"></i><i style="background:#f2d23c"></i><i style="background:#e0392b"></i>'}));
   if(cfg.light?.on){const b=el('span',{className:'bulb',title:isOn?'전등 켜짐':'전등 꺼짐'});b.innerHTML=isOn?'<svg viewBox="0 0 24 24"><path d="M9 18h6v1.5a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 19.5z" fill="#cfd8dc"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" fill="#ffe27a"/></svg>':'<svg viewBox="0 0 24 24"><path d="M9 18h6v1.5a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 19.5z" fill="#5c6b70"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" fill="none" stroke="#6f8790" stroke-width="1.6"/></svg>';felt.append(b)}
-  const te=el('div',{className:'item tbl'+(isOn?' on':'')+(ended?' ended':'')+(ps.length>=3?' many':'')+(isOn&&ps.length>=2?' tt-'+(a.type||'p'):'')+' canDrop',style:tpos(t)},felt,el('span',{className:'rz'}),el('button',{type:'button',className:'del',textContent:'✕',title:'테이블 삭제',onclick:e=>{e.stopPropagation();delTable(t.no)}}));
+  const te=el('div',{className:'item tbl'+(isOn?' on':'')+(ended?' ended':'')+(ps.length>=3?' many':'')+(ps.length>=2?' full':'')+(isOn&&ps.length>=2?' tt-'+(a.type||'p'):'')+' canDrop',style:tpos(t)},felt,el('span',{className:'rz'}),el('button',{type:'button',className:'del',textContent:'✕',title:'테이블 삭제',onclick:e=>{e.stopPropagation();delTable(t.no)}}));
   te.dataset.no=t.no;te.addEventListener('click',()=>{if(editing||Date.now()-lastDragEnd<300)return;onTableTap(t.no)});
   if(isOn)bindDrag(te,{ids:()=>A.tables[t.no]?.players.slice()||[],label:t.no+'번 테이블 '+ps.length+'명',src:'table',no:t.no,whole:true});   // 닉네임 밖을 누르고 끌면 테이블 전체
   fl.append(te);bindEdit(te,t,true);
