@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.37</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.38</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -810,7 +810,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.37',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.38',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2821,7 +2821,7 @@ const HQ=(()=>{
  const config=()=>{prefill();return{...cfg}};
  /* 저장 뒤 확인: 서버 연결을 최대 45초 기다리고 본사 PC 응답까지 확인 → cb(글, 오류?) */
  let vg=0;async function verify(cb){const g=++vg;for(let i=0;i<45;i++){await new Promise(r=>setTimeout(r,1000));if(g!==vg)return;
-   if(online&&aesKey){cb('본사 서버에 연결됨 · 본사 PC 확인 중…',false);const r=await req('ping',{},10000,true);if(g!==vg)return;
+   if(online&&aesKey){cb('본사 서버에 연결됨 · 본사 확인 중…',false);if(!apiUrl())await new Promise(r=>setTimeout(r,2000));/* 클라우드 주소 알림이 먼저 도착하도록 */const r=await req('ping',{},10000,true);if(g!==vg)return;
     cb(r.ok?(r.cloud?'✅ 본사(클라우드) 연결 완료 · 본사 PC가 꺼져 있어도 됩니다':'✅ 본사 연결 완료 · 본사 PC 응답 확인 (본사 v'+r.ver+')'):'⚠ 서버에는 연결됐지만 '+(r.msg||r.code),!r.ok);return}
    if(i===12)cb('연결 중… (폰 인터넷이 느리면 30초쯤 걸릴 수 있습니다)',false)}
   cb('⚠ 본사 서버에 연결하지 못했습니다. 인터넷(와이파이·데이터)을 확인한 뒤 다시 [저장하고 연결]을 눌러 주세요.',true)}
