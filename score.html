@@ -1557,7 +1557,7 @@ const HQ=(()=>{
   catch(e){pushErr('본사 연결 준비 실패: '+e.message);if(my===gen)setTimeout(()=>{if(my===gen)start()},30000);emit();return}
   if(my!==gen)return;
   const c=mqtt.connect(cfg.broker||DEF_BROKER,{clientId:'q24'+opt.app.slice(0,3)+'hq_'+Math.random().toString(16).slice(2,10),clean:true,keepalive:30,reconnectPeriod:5000,connectTimeout:30000});client=c;
-  c.on('connect',()=>{if(my!==gen)return;online=true;setTimeout(movePull,1500);if(/^본사 연결 (오류|준비)/.test(lastErr))lastErr='';c.subscribe([base+'/status',base+'/api',base+'/ver',base+'/pw',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store,base+'/x/'+cfg.store]:[])],{qos:1});beat();emit()});
+  c.on('connect',()=>{if(my!==gen)return;online=true;setTimeout(apiProbe,4000);setTimeout(movePull,1500);if(/^본사 연결 (오류|준비)/.test(lastErr))lastErr='';c.subscribe([base+'/status',base+'/api',base+'/ver',base+'/pw',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store,base+'/x/'+cfg.store]:[])],{qos:1});beat();emit()});
   c.on('reconnect',()=>{if(my===gen){online=false;emit()}});c.on('offline',()=>{if(my===gen){online=false;emit()}});
   c.on('error',e=>{if(my===gen)pushErr('본사 연결 오류: '+(e?.message||e))});
   c.on('message',(t,p)=>{if(my===gen)onMsg(t,typeof p==='string'?p:dec.decode(p)).catch(e=>pushErr('본사 메시지 처리: '+e.message))});
@@ -1577,7 +1577,9 @@ const HQ=(()=>{
  /* 요청 → 응답 (본사 PC가 꺼져 있으면 빨리 실패) */
  /* --- 클라우드 서버 (본사가 [클라우드로 운영] 하면 암호화해서 주소를 알려 줌) --- */
  const API_K='q24HqApi';const apiUrl=()=>{const u=ls.get(API_K)||'';return /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?)[^\s]*$/.test(u)?u.replace(/\/+$/,''):''};
- async function apiReq(op,params,ms){const u=apiUrl();if(!u)return null;
+ const API_DEF=ls.get('q24HqApiDef')||'https://api.q24.co.kr';   // 본사가 알려 주지 못했을 때 (본사 창이 꺼진 뒤 처음 켠 기기) 스스로 확인할 기본 주소
+ async function apiProbe(){if(apiUrl()||!configured())return;const r=await apiReq('ping',{},8000,API_DEF);if(r&&r.ok&&r.cloud){ls.set(API_K,API_DEF);emit()}}
+ async function apiReq(op,params,ms,url){const u=url||apiUrl();if(!u)return null;
   try{const key=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('q24dev:'+cfg.code+':'+cfg.pass)))].map(b=>b.toString(16).padStart(2,'0')).join('');
    const body=JSON.stringify({op,store:cfg.store,dev:devName(),hwid:opt.hwid(),app:opt.app,ver:opt.ver,...params,ts:Date.now()});
    const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -1586,7 +1588,7 @@ const HQ=(()=>{
    const r=await fetch(u+'/api/dev',{method:'POST',headers:{'content-type':'application/json','x-q24-sig':sig},body,signal:ac.signal,cache:'no-store'});clearTimeout(t);
    const j=await r.json();if(j&&j.code==='not_cloud')return null;return j}catch{return null}}
  async function req(op,params={},ms=12000,noStore=false){
-  if((noStore?linkReady():configured())&&apiUrl()&&op!=='moveFetch'){const r=await apiReq(op,params,ms);if(r)return r}
+  if((noStore?linkReady():configured())&&op!=='moveFetch'){if(!apiUrl())await apiProbe();if(apiUrl()){const r=await apiReq(op,params,ms);if(r)return r}}
   if(!(noStore?linkReady():configured()))return{ok:false,code:'off',msg:'본사 연결이 설정되지 않았습니다'};
   if(!client)start();
   for(let i=0;i<50&&!online;i++)await new Promise(r=>setTimeout(r,100));
@@ -1725,7 +1727,7 @@ const HQ=(()=>{
 
 /* ===== 점수판 ↔ 본사 PC 연결 (v2.00) · 본사 설정을 켜지 않으면 아무 것도 바뀌지 않음 =====
    이 점수판 = 테이블 기기 S (예: Q24-0001-T003-S01) · 테이블 번호는 [매장 · 테이블]의 번호 */
-const SCORE_VERSION='2.10';
+const SCORE_VERSION='2.11';
 const HQ_DEV_ID=(()=>{try{let d=localStorage.getItem('q24DevId');if(!d){d=[...crypto.getRandomValues(new Uint8Array(4))].map(b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('q24DevId',d)}return d}catch{return 'nodevid'}})();
 const hqEsc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function hqStatusText(st){st=st||HQ.state();return !st.on?'본사 연결 꺼짐':!st.configured?'⚠ 매장 코드(Q24-0000 형식)·본사 코드·본사 비밀번호를 넣어 주세요':!st.online?'⏳ 본사 연결 중…':st.hq==='off'?'⚠ 본사 PC가 꺼져 있습니다':'✅ 본사 연결됨 · 매장 '+st.store+' · 이 점수판 '+(st.dev||'미등록 → [이 점수판 본사 등록]')}
