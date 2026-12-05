@@ -1588,7 +1588,10 @@ const HQ=(()=>{
    const r=await fetch(u+'/api/dev',{method:'POST',headers:{'content-type':'application/json','x-q24-sig':sig},body,signal:ac.signal,cache:'no-store'});clearTimeout(t);
    const j=await r.json();if(j&&j.code==='not_cloud')return null;return j}catch{return null}}
  async function req(op,params={},ms=12000,noStore=false){
-  if((noStore?linkReady():configured())&&op!=='moveFetch'){if(!apiUrl())await apiProbe();if(apiUrl()){const r=await apiReq(op,params,ms);if(r)return r}}
+  if((noStore?linkReady():configured())&&op!=='moveFetch'){if(!apiUrl())await apiProbe();if(apiUrl()){let r=await apiReq(op,params,ms);if(!r){await new Promise(z=>setTimeout(z,1500));r=await apiReq(op,params,ms)}if(r)return r;
+   const m=await reqMqtt(op,params,ms,noStore);if(m.ok||!['hq_off','timeout','offline'].includes(m.code))return m;return{ok:false,code:'net',msg:'클라우드 서버에 연결하지 못했습니다 (인터넷이 불안정함 · 잠시 후 다시)'}}}
+  return reqMqtt(op,params,ms,noStore)}
+ async function reqMqtt(op,params={},ms=12000,noStore=false){
   if(!(noStore?linkReady():configured()))return{ok:false,code:'off',msg:'본사 연결이 설정되지 않았습니다'};
   if(!client)start();
   for(let i=0;i<50&&!online;i++)await new Promise(r=>setTimeout(r,100));
@@ -1727,7 +1730,7 @@ const HQ=(()=>{
 
 /* ===== 점수판 ↔ 본사 PC 연결 (v2.00) · 본사 설정을 켜지 않으면 아무 것도 바뀌지 않음 =====
    이 점수판 = 테이블 기기 S (예: Q24-0001-T003-S01) · 테이블 번호는 [매장 · 테이블]의 번호 */
-const SCORE_VERSION='2.11';
+const SCORE_VERSION='2.12';
 const HQ_DEV_ID=(()=>{try{let d=localStorage.getItem('q24DevId');if(!d){d=[...crypto.getRandomValues(new Uint8Array(4))].map(b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('q24DevId',d)}return d}catch{return 'nodevid'}})();
 const hqEsc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function hqStatusText(st){st=st||HQ.state();return !st.on?'본사 연결 꺼짐':!st.configured?'⚠ 매장 코드(Q24-0000 형식)·본사 코드·본사 비밀번호를 넣어 주세요':!st.online?'⏳ 본사 연결 중…':st.hq==='off'?'⚠ 본사 PC가 꺼져 있습니다':'✅ 본사 연결됨 · 매장 '+st.store+' · 이 점수판 '+(st.dev||'미등록 → [이 점수판 본사 등록]')}
