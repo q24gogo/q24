@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.35</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.36</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -810,7 +810,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.35',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.36',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2661,7 +2661,7 @@ const HQ=(()=>{
   catch(e){pushErr('본사 연결 준비 실패: '+e.message);if(my===gen)setTimeout(()=>{if(my===gen)start()},30000);emit();return}
   if(my!==gen)return;
   const c=mqtt.connect(cfg.broker||DEF_BROKER,{clientId:'q24'+opt.app.slice(0,3)+'hq_'+Math.random().toString(16).slice(2,10),clean:true,keepalive:30,reconnectPeriod:5000,connectTimeout:30000});client=c;
-  c.on('connect',()=>{if(my!==gen)return;online=true;if(/^본사 연결 (오류|준비)/.test(lastErr))lastErr='';c.subscribe([base+'/status',base+'/ver',base+'/pw',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store,base+'/x/'+cfg.store]:[])],{qos:1});beat();emit()});
+  c.on('connect',()=>{if(my!==gen)return;online=true;setTimeout(movePull,1500);if(/^본사 연결 (오류|준비)/.test(lastErr))lastErr='';c.subscribe([base+'/status',base+'/ver',base+'/pw',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store,base+'/x/'+cfg.store]:[])],{qos:1});beat();emit()});
   c.on('reconnect',()=>{if(my===gen){online=false;emit()}});c.on('offline',()=>{if(my===gen){online=false;emit()}});
   c.on('error',e=>{if(my===gen)pushErr('본사 연결 오류: '+(e?.message||e))});
   c.on('message',(t,p)=>{if(my===gen)onMsg(t,typeof p==='string'?p:dec.decode(p)).catch(e=>pushErr('본사 메시지 처리: '+e.message))});
@@ -2689,7 +2689,7 @@ const HQ=(()=>{
   return new Promise(ok=>{wait[rid]={ok,t:setTimeout(()=>{delete wait[rid];try{client?.unsubscribe(t)}catch{}ok({ok:false,code:'timeout',msg:'본사 PC 응답이 없습니다'})},ms)};
    client.subscribe(t,{qos:1},async()=>{try{client.publish(base+'/req',hint(await seal({rid,op,store:cfg.store,dev:devName(),hwid:opt.hwid(),app:opt.app,ver:opt.ver,...params}),{r:rid,a:opt.app,d:devName()}),{qos:1})}catch(e){clearTimeout(wait[rid]?.t);delete wait[rid];ok({ok:false,code:'error',msg:e.message})}})})}
  /* 상태 신호 (1분마다) */
- async function beat(){if(!online||!aesKey||!configured())return;let x={};try{x=opt.info()||{}}catch{}try{client.publish(base+'/hb',hint(await seal({dev:devName(),store:cfg.store,hwid:opt.hwid(),app:opt.app,kind:opt.kind,ver:opt.ver,err:Date.now()-lastErrAt<30*60000?lastErr:'',at:Date.now(),...x}),{a:opt.app,d:devName(),v:opt.ver}),{qos:0})}catch{}}
+ async function beat(){if(!online||!aesKey||!configured())return;let x={};try{x=opt.info()||{}}catch{}try{client.publish(base+'/hb',hint(await seal({dev:devName(),store:cfg.store,hwid:opt.hwid(),app:opt.app,kind:opt.kind,ver:opt.ver,url:location.origin+location.pathname,err:Date.now()-lastErrAt<30*60000?lastErr:'',at:Date.now(),...x}),{a:opt.app,d:devName(),v:opt.ver}),{qos:0})}catch{}}
  /* ---- 원격 명령 ---- */
  let done=[];try{done=JSON.parse(ls.get(DONE_KEY))||[]}catch{}
  /* 백업 주고받기 (본사 ↔ 이 기기): 잘게 나눠 암호화해서 보냄 · 빠진 조각은 다시 */
@@ -2697,8 +2697,8 @@ const HQ=(()=>{
  async function xsend(rid,o){try{client.publish(base+'/xr/'+rid,await seal({...o,rid,dev:devName(),app:opt.app,store:cfg.store,ver:opt.ver}),{qos:1})}catch{}}
  async function xfer(c){
   if(!c||(c.to!==devName()&&c.to!==cfg.dev))return;
-  if(c.t==='pull'){if(!opt.backup)return xsend(c.rid,{t:'err',msg:'이 앱은 백업 보내기를 지원하지 않습니다'});
-   let o=XOUT[c.rid];if(!o||!Array.isArray(c.only)){let b;try{b=await opt.backup()}catch(e){return xsend(c.rid,{t:'err',msg:'백업 만들기 실패: '+e.message})}o=XOUT[c.rid]={s:JSON.stringify(b),at:Date.now()}}
+  if(c.t==='pull'){const mk=c.kind==='move';if(!mk&&!opt.backup)return xsend(c.rid,{t:'err',msg:'이 앱은 백업 보내기를 지원하지 않습니다'});
+   let o=XOUT[c.rid];if(!o||!Array.isArray(c.only)){let b;try{b=mk?await moveDump():await opt.backup()}catch(e){return xsend(c.rid,{t:'err',msg:'백업 만들기 실패: '+e.message})}o=XOUT[c.rid]={s:JSON.stringify(b),at:Date.now()}}
    const CH=16000,n=Math.ceil(o.s.length/CH),list=Array.isArray(c.only)?c.only.map(Number).filter(i=>i>=0&&i<n):[...Array(n).keys()];
    for(const i of list){if(!client?.connected)break;await xsend(c.rid,{t:'c',i,n,d:o.s.slice(i*CH,(i+1)*CH)});await new Promise(r=>setTimeout(r,150))}
    for(const k in XOUT)if(Date.now()-XOUT[k].at>20*60000)delete XOUT[k];return}
@@ -2706,16 +2706,35 @@ const HQ=(()=>{
   if(c.t==='end'){const x=XIN[c.rid];const n=+c.n||0;
    if(x?.done)return xsend(c.rid,x.done);
    const miss=[];for(let i=0;i<n&&miss.length<200;i++)if(!x||x.p[i]==null)miss.push(i);if(miss.length)return xsend(c.rid,{t:'need',miss});
-   if(!opt.restore){x.done={t:'ack',ok:false,msg:'이 앱은 백업 넣기를 지원하지 않습니다'};return xsend(c.rid,x.done)}
+   if(c.kind!=='move'&&!opt.restore){x.done={t:'ack',ok:false,msg:'이 앱은 백업 넣기를 지원하지 않습니다'};return xsend(c.rid,x.done)}
    let obj;try{obj=JSON.parse(x.p.join(''))}catch{x.done={t:'ack',ok:false,msg:'받은 백업이 깨졌습니다'};return xsend(c.rid,x.done)}
-   let r;try{r=await opt.restore(obj,{force:!!c.force,by:c.by||'본사'})}catch(e){r={ok:false,msg:e.message}}
+   let r;try{r=c.kind==='move'?await moveRestore(obj):await opt.restore(obj,{force:!!c.force,by:c.by||'본사'})}catch(e){r={ok:false,msg:e.message}}if(c.kind==='move'&&!r?.ok)moveOverlay('이사 자료를 넣지 못했습니다: '+(r?.msg||''),true);
    x.done={t:'ack',ok:!!r?.ok,msg:r?.msg||''};x.p=null;await xsend(c.rid,x.done);pushErr(r?.ok?'':'본사 백업 넣기 실패: '+(r?.msg||''));
    if(r?.ok&&r.reload)setTimeout(()=>location.reload(),2500);return}
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&online)setTimeout(beat,800)});   // 폰 화면을 다시 켜면 바로 신호
+ /* --- 새 주소로 이사 --- */
+ const MV_PEND='q24MovePending',MV_TO='q24MovedTo';
+ async function moveDump(){const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&!/^(q24UpdTry:|q24MovedTo|q24MovePending)/.test(k))o[k]=localStorage.getItem(k)}
+  let extra=null;if(opt.moveExtra)extra=await opt.moveExtra();return{type:'q24-move',app:opt.app,ver:opt.ver,from:location.href.split('#')[0],at:Date.now(),store:cfg.store,dev:devName(),counts:{members:extra?.members?.length||0},ls:o,extra}}
+ async function moveRestore(obj){if(obj?.type!=='q24-move'||obj.app!==opt.app)return{ok:false,msg:'이 앱의 이사 자료가 아닙니다 ('+(obj?.app||'?')+')'};
+  for(const [k,v] of Object.entries(obj.ls||{}))try{localStorage.setItem(k,v)}catch(e){return{ok:false,msg:'저장 공간 부족: '+e.message}}
+  if(obj.extra&&opt.restore){let r;try{r=await opt.restore(obj.extra,{force:true,by:'이사'})}catch(e){r={ok:false,msg:e.message}}if(r&&r.ok===false)return r}
+  try{localStorage.removeItem(MV_PEND)}catch{}moveOverlay('✅ 이사 완료 · 다시 엽니다');return{ok:true,msg:'새 주소로 이사 완료 ('+location.host+')',reload:true}}
+ function moveOverlay(t,retry){let d=document.getElementById('q24MoveOv');if(t===false){d?.remove();return}
+  if(!d){d=document.createElement('div');d.id='q24MoveOv';d.style.cssText='position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.92);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font:700 22px/1.5 system-ui,sans-serif;text-align:center;padding:24px';(document.body||document.documentElement).appendChild(d)}
+  d.replaceChildren(Object.assign(document.createElement('div'),{textContent:'🚚 '+t}));if(retry){const b=document.createElement('button');b.textContent='다시 시도';b.style.cssText='font:700 18px system-ui;padding:10px 22px;border-radius:12px;border:0';b.onclick=()=>{movePull(true)};d.appendChild(b)}}
+ async function movePull(force){let p=null;try{p=JSON.parse(ls.get(MV_PEND)||'null')}catch{}if(!p)return;
+  if(Date.now()-p.at>6*3600000){try{localStorage.removeItem(MV_PEND)}catch{}moveOverlay(false);return}
+  moveOverlay('새 주소로 옮기는 중입니다 · 본사에서 자료를 받고 있습니다 (1~3분)\n화면을 끄지 마세요');
+  const r=await req('moveFetch',{token:p.t},20000,true);if(!r.ok)moveOverlay('자료를 받지 못했습니다: '+(r.msg||r.code)+'\n본사 PC가 켜져 있는지 확인해 주세요',true)}
+ function moveBoot(){   // init 맨 앞: 새 주소로 막 넘어왔으면 본사 접속 정보를 먼저 저장 · 옛 주소면 새 주소로 넘김
+  try{const m=/[#&]q24move=([^&]+)/.exec(location.hash);if(m){const p=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));if(p.hq)ls.set(KEY,JSON.stringify(p.hq));ls.set(MV_PEND,JSON.stringify({t:p.t,at:Date.now()}));history.replaceState(null,'',location.pathname+location.search)}}catch{}
+  try{const t=JSON.parse(ls.get(MV_TO)||'null');if(t?.url&&!location.href.startsWith(t.url)&&!/[?&]stay\b/.test(location.search)){const go=()=>{moveOverlay('이 기기는 새 주소로 옮겼습니다 · 이동합니다\n'+t.url);setTimeout(()=>location.replace(t.url+location.pathname.split('/').pop()),2500)};document.readyState==='loading'?addEventListener('DOMContentLoaded',go):go();return true}}catch{}
+  try{if(ls.get(MV_PEND)){const s=()=>moveOverlay('새 주소로 옮기는 중입니다 · 본사에 연결하는 중…');document.readyState==='loading'?addEventListener('DOMContentLoaded',s):s()}}catch{}}
  async function runCmd(c){
   if(!c||!c.id||!c.type)return;if(c.target&&c.target!=='*'&&c.target!==cfg.dev&&c.target!==devName())return;
-  if(!opt.handles.includes(c.type))return;   // 이 앱이 맡지 않는 명령은 응답하지 않음 (다른 기기가 처리)
+  if(!opt.handles.includes(c.type)&&c.type!=='moveTo')return;   // 이 앱이 맡지 않는 명령은 응답하지 않음 (다른 기기가 처리)
   const key=c.id+'@'+devName();if(done.includes(key))return;
   if(!['lock','unlock'].includes(c.type)&&Date.now()-(c.at||0)>24*3600000)return;   // 하루 지난 명령은 무시
   done.push(key);done=done.slice(-200);ls.set(DONE_KEY,JSON.stringify(done));
@@ -2747,6 +2766,11 @@ const HQ=(()=>{
   switch(c.type){
    case 'reload':{for(let i=0;i<1440&&!isIdle();i++)await new Promise(r=>setTimeout(r,5000));return{ok:true,result:'새로고침',after:()=>location.reload()}}
    case 'update':return await doUpdate('cmd',false);
+   case 'moveTo':{let p={};try{p=JSON.parse(c.text||'{}')}catch{}if(!/^(https:\/\/[^/]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)\/(.*\/)?$/.test(p.url||'')||!p.token)return{ok:false,result:'이사 정보가 잘못됨'};
+    if(location.href.startsWith(p.url))return{ok:true,result:'이미 새 주소'};
+    for(let i=0;i<1440&&!isIdle();i++)await new Promise(r=>setTimeout(r,5000));
+    const frag=encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify({t:p.token,hq:cfg})))));ls.set(MV_TO,JSON.stringify({url:p.url,at:Date.now()}));
+    const file=location.pathname.split('/').pop()||'index.html';return{ok:true,result:'새 주소로 이동 · '+p.url+file,after:()=>{moveOverlay('새 주소로 옮깁니다 · '+p.url);setTimeout(()=>location.replace(p.url+file+'#q24move='+frag),1200)}}}
    case 'getLog':return{ok:true,result:{errs:errs.slice(-30),ua:navigator.userAgent}};
    case 'getInfo':{let st=null;try{const e=await navigator.storage?.estimate();if(e)st={usedMB:Math.round(e.usage/1048576),quotaMB:Math.round(e.quota/1048576)}}catch{}let x={};try{x=opt.info()||{}}catch{}return{ok:true,result:{app:opt.app,ver:opt.ver,dev:devName(),hwid:opt.hwid(),screen:screen.width+'x'+screen.height,storage:st,online:navigator.onLine,...x}}}
    case 'message':showMsg('본사 알림',c.text||'',120000);return{ok:true,result:'표시함'};
@@ -2775,7 +2799,7 @@ const HQ=(()=>{
  setInterval(drawBc,60000);
  /* ---- 바깥에서 쓰는 것 ---- */
  function prefill(){if(cfg.code||cfg.on)return;try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k||k===KEY||!k.startsWith('q24HqLink:'))continue;const o=JSON.parse(localStorage.getItem(k)||'{}');if(o.code&&o.pass){cfg={...cfg,code:o.code,pass:o.pass,store:cfg.store||o.store||'',broker:o.broker||cfg.broker};break}}}catch{}}
- function init(o){opt={...opt,...o};KEY='q24HqLink:'+opt.app;DONE_KEY='q24HqDone:'+opt.app;LOCK_KEY='q24HqLock:'+opt.app;ERR_KEY='q24HqErr:'+opt.app;
+ function init(o){opt={...opt,...o};KEY='q24HqLink:'+opt.app;DONE_KEY='q24HqDone:'+opt.app;LOCK_KEY='q24HqLock:'+opt.app;ERR_KEY='q24HqErr:'+opt.app;if(moveBoot())return;
   try{errs=JSON.parse(ls.get(ERR_KEY))||[]}catch{errs=[]}try{done=JSON.parse(ls.get(DONE_KEY))||[]}catch{done=[]}
   cfg={...cfg,...load()};
   /* 같은 기기의 다른 Q24 앱에 본사 접속 정보가 있으면 미리 채워 둠 (켜기는 각 앱에서 [저장]) */
@@ -2848,7 +2872,7 @@ async function hqDeviceRegister(){
 function hqShowStorePw(){const c=Remote.config();document.getElementById('hqMsg')?.remove();HQ.showMsg('업주 웹 접속 정보 (본사 요청)','매장 코드: '+c.site+'\n비밀번호: ●●●●●●  (아래 [보기]를 누르면 10초 보입니다)\n\n이 창은 1분 뒤 닫힙니다.',60000);
  const box=document.querySelector('#hqMsg div div:nth-child(2)'),btn=document.createElement('button');btn.type='button';btn.textContent='보기';btn.style.cssText='margin-top:10px;padding:10px 18px;font:700 18px system-ui;border-radius:10px;border:1px solid #888;background:#f4f4f4';
  btn.onclick=()=>{box.textContent='매장 코드: '+c.site+'\n비밀번호: '+(c.pass||'(없음)');setTimeout(()=>{if(box.isConnected)box.textContent='매장 코드: '+c.site+'\n비밀번호: ●●●●●●'},10000)};box.after(btn)}
-HQ.init({app:'checkin',label:'인식기',kind:'C',ver:VERSION,idle:()=>document.getElementById('settingsPage')?.hidden!==false&&!busy,hwid:()=>HQ_DEV_ID,backup:()=>{if(!db)throw Error('회원 저장소가 아직 열리지 않음');return tbBuild()},restore:hqTbRestore,
+HQ.init({app:'checkin',label:'인식기',kind:'C',ver:VERSION,idle:()=>document.getElementById('settingsPage')?.hidden!==false&&!busy,hwid:()=>HQ_DEV_ID,backup:()=>{if(!db)throw Error('회원 저장소가 아직 열리지 않음');return tbBuild()},moveExtra:async()=>{for(let i=0;i<60&&!db;i++)await new Promise(r=>setTimeout(r,500));if(!db)throw Error('회원 저장소가 아직 열리지 않음');return tbBuild()},restore:hqTbRestore,
  info:()=>({storeName:(()=>{try{const mc=JSON.parse(localStorage.getItem('q24Mcfg')||'null'),site=String(Remote.config().site||'').trim();return mc&&String(mc.site||'').trim()===site?String(mc.name||'').trim():''}catch{return ''}})(),bat:BAT.level,charging:BAT.charging,members:members.length,withHq:members.filter(m=>m.hq).length,inNow:Object.keys(visits?.open||{}).length,site:(()=>{try{return Remote.config().site}catch{return ''}})()}),
  handles:['reload','update','getLog','getInfo','message','lock','unlock','ownerPwReset','setConfig'],
  onCmd:async c=>{
