@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.34</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.35</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -810,7 +810,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.34',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.35',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2660,8 +2660,8 @@ const HQ=(()=>{
    aesKey=await crypto.subtle.deriveKey({name:'PBKDF2',salt:enc.encode('q24-hq:'+cfg.code),iterations:120000,hash:'SHA-256'},raw,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
   catch(e){pushErr('본사 연결 준비 실패: '+e.message);if(my===gen)setTimeout(()=>{if(my===gen)start()},30000);emit();return}
   if(my!==gen)return;
-  const c=mqtt.connect(cfg.broker||DEF_BROKER,{clientId:'q24'+opt.app.slice(0,3)+'hq_'+Math.random().toString(16).slice(2,10),clean:true,keepalive:30,reconnectPeriod:5000,connectTimeout:15000});client=c;
-  c.on('connect',()=>{if(my!==gen)return;online=true;c.subscribe([base+'/status',base+'/ver',base+'/pw',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store,base+'/x/'+cfg.store]:[])],{qos:1});beat();emit()});
+  const c=mqtt.connect(cfg.broker||DEF_BROKER,{clientId:'q24'+opt.app.slice(0,3)+'hq_'+Math.random().toString(16).slice(2,10),clean:true,keepalive:30,reconnectPeriod:5000,connectTimeout:30000});client=c;
+  c.on('connect',()=>{if(my!==gen)return;online=true;if(/^본사 연결 (오류|준비)/.test(lastErr))lastErr='';c.subscribe([base+'/status',base+'/ver',base+'/pw',base+'/bc/all',...(configured()?[base+'/cmd/'+cfg.store,base+'/bc/'+cfg.store,base+'/x/'+cfg.store]:[])],{qos:1});beat();emit()});
   c.on('reconnect',()=>{if(my===gen){online=false;emit()}});c.on('offline',()=>{if(my===gen){online=false;emit()}});
   c.on('error',e=>{if(my===gen)pushErr('본사 연결 오류: '+(e?.message||e))});
   c.on('message',(t,p)=>{if(my===gen)onMsg(t,typeof p==='string'?p:dec.decode(p)).catch(e=>pushErr('본사 메시지 처리: '+e.message))});
@@ -2783,7 +2783,13 @@ const HQ=(()=>{
   const go=()=>{showLock();start()};document.readyState==='loading'?addEventListener('DOMContentLoaded',go):go()}
  function save(n){cfg={...cfg,...n};cfg.store=String(cfg.store||'').trim().toUpperCase();cfg.code=String(cfg.code||'').trim();ls.set(KEY,JSON.stringify(cfg));start()}
  const config=()=>{prefill();return{...cfg}};
- return{init,save,config,state,req,start,stop,beat,configured,linkReady,pushErr,showMsg,devName,_seal:o=>seal(o),_unseal:s=>unseal(s)};
+ /* 저장 뒤 확인: 서버 연결을 최대 45초 기다리고 본사 PC 응답까지 확인 → cb(글, 오류?) */
+ let vg=0;async function verify(cb){const g=++vg;for(let i=0;i<45;i++){await new Promise(r=>setTimeout(r,1000));if(g!==vg)return;
+   if(online&&aesKey){cb('본사 서버에 연결됨 · 본사 PC 확인 중…',false);const r=await req('ping',{},10000,true);if(g!==vg)return;
+    cb(r.ok?'✅ 본사 연결 완료 · 본사 PC 응답 확인 (본사 v'+r.ver+')':'⚠ 서버에는 연결됐지만 '+(r.msg||r.code),!r.ok);return}
+   if(i===12)cb('연결 중… (폰 인터넷이 느리면 30초쯤 걸릴 수 있습니다)',false)}
+  cb('⚠ 본사 서버에 연결하지 못했습니다. 인터넷(와이파이·데이터)을 확인한 뒤 다시 [저장하고 연결]을 눌러 주세요.',true)}
+ return{init,save,config,state,req,start,stop,beat,configured,linkReady,pushErr,showMsg,devName,verify,_seal:o=>seal(o),_unseal:s=>unseal(s)};
 })();
 
 /* ===== 인식기 ↔ 본사 PC 연결 (v2.13) =====
@@ -2859,7 +2865,7 @@ setTimeout(()=>{try{const s=hqSiteDefault();if(s&&HQ.config().store!==s)HQ.save(
 document.getElementById('hqSave').onclick=()=>{const g=id=>document.getElementById(id),store=g('hqStore').value.trim().toUpperCase(),old=HQ.config();
  if(g('hqOn').checked&&!/^Q24-\d{4}$/.test(store))return toast('매장 코드는 Q24-0001 형식으로 넣어 주세요.',5000);
  HQ.save({on:g('hqOn').checked,store,code:g('hqCode').value.trim(),pass:g('hqPass').value,broker:(()=>{try{return Remote.config().broker}catch{return ''}})()||'wss://broker.emqx.io:8084/mqtt',dev:store===old.store?old.dev:''});
- toast(g('hqOn').checked?'본사 연결을 저장했습니다.':'본사 연결을 껐습니다. 신규 등록은 이 기기에서만 번호를 정합니다.',5000);hqStatusUi()};
+ toast(g('hqOn').checked?'본사 연결을 저장했습니다.':'본사 연결을 껐습니다. 신규 등록은 이 기기에서만 번호를 정합니다.',5000);hqStatusUi();if(g('hqOn').checked)HQ.verify((t,bad)=>{toast(t,bad?8000:4000);hqStatusUi()})};
 document.getElementById('hqDev').onclick=hqDeviceRegister;document.getElementById('hqSync').onclick=hqSyncMembers;
 document.getElementById('hqPing').onclick=async()=>{const t=Date.now(),r=await HQ.req('ping',{},8000);toast(r.ok?'본사 PC 응답 · '+(Date.now()-t)+'ms · 본사 v'+r.ver:'본사 응답 없음: '+r.msg,5000)};
 </script>
