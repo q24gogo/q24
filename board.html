@@ -425,7 +425,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:14px 0 0;padding
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const BOARD_VERSION='2.18',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const BOARD_VERSION='2.19',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const DEF_TICKER='Q24 당구장에 오신 것을 환영합니다.',OLD_TICKERS=['가브리엘 당구장에 오신 것을 환영합니다. 본 당구장은 정액제 당구장으로 4시간에 1만원, 그 이상은 1만 5천원입니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.','가브리엘 당구장에 오신 것을 환영합니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.'];
 /* 기본 배치 (매장 그림 기준, 배치 영역의 % 좌표) */
@@ -1178,7 +1178,7 @@ const HQ=(()=>{
   if(t===base+'/pw'){if(!s)return;let o;try{o=await unseal(s)}catch{return}   // 본사가 비밀번호를 바꿈 (지금 비밀번호로 잠긴 안내만 믿음)
    if(o&&typeof o.pass==='string'&&o.pass.length>=4&&o.pass!==cfg.pass&&Date.now()-(+o.at||0)<180*864e5){save({pass:o.pass});showMsg('본사 알림','본사 비밀번호가 바뀌어 새 비밀번호로 다시 연결했습니다.',8000)}return}
   if(t.startsWith(base+'/res/')){const rid=t.slice(base.length+5),w=wait[rid];if(!w)return;let o;try{o=await unseal(s)}catch{o={ok:false,code:'bad_key',msg:'본사 비밀번호가 본사 PC와 다릅니다 (본사 PC에 로그인할 때 쓰는 본사 비밀번호와 같게 넣으세요)'}}clearTimeout(w.t);delete wait[rid];try{client.unsubscribe(t)}catch{}w.ok(o);return}
-  if(t===base+'/ver'){let v=null;try{v=s?await unseal(s):null}catch{}VERMIN=v&&v.minVer&&typeof v.minVer==='object'?v.minVer:{};drawBc();return}
+  if(t===base+'/ver'){let v=null;try{v=s?await unseal(s):null}catch{}VERMIN=v&&v.minVer&&typeof v.minVer==='object'?v.minVer:{};drawBc();if(v?.auto)autoUpd();return}
   if(t.startsWith(base+'/bc/')){if(!s){showBc(t.slice(base.length+4),null);return}let b;try{b=await unseal(s)}catch{return}showBc(t.slice(base.length+4),b);return}
   if(configured()&&t===base+'/cmd/'+cfg.store){if(!s)return;let c;try{c=await unseal(s)}catch{return}await runCmd(c)}
  }
@@ -1207,10 +1207,30 @@ const HQ=(()=>{
   try{client.publish(base+'/ack',await seal({id:c.id,dev:devName(),ok:r?.ok!==false,result:r?.result??''}),{qos:1})}catch{}
   setTimeout(beat,1500);if(r?.after)setTimeout(r.after,800);
  }
+ /* --- 원격 업데이트: 서버의 새 파일을 먼저 받아 두고, 기기가 쉬고 있을 때 새로고침 (저장된 자료는 건드리지 않음) --- */
+ const VRE={owner:/ADMIN_VERSION='(\d+(?:\.\d+)+)'/,checkin:/const VERSION='(\d+(?:\.\d+)+)'/,board:/BOARD_VERSION='(\d+(?:\.\d+)+)'/,score:/SCORE_VERSION='(\d+(?:\.\d+)+)'/};
+ const isIdle=()=>{if(document.querySelector('dialog[open]'))return false;const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&!['checkbox','radio','button'].includes(a.type)&&!a.readOnly)return false;try{if(opt.idle&&opt.idle()===false)return false}catch{}return true};
+ async function srvVer(){const u=location.href.split('#')[0];let t='';try{t=await(await fetch(u,{cache:'reload'})).text()}catch{}
+  if(!(VRE[opt.app]||/x^/).test(t)){try{t=await(await fetch(location.pathname+'?u='+Date.now(),{cache:'no-store'})).text()}catch{}}
+  const m=(VRE[opt.app]||/VERSION='(\d+(?:\.\d+)+)'/).exec(t);return m?m[1]:''}
+ let updRun=null;
+ function doUpdate(why,quiet){if(updRun)return updRun;updRun=(async()=>{try{
+  const nv=await srvVer();if(!nv)return{ok:false,result:'새 버전을 확인하지 못함 (인터넷 확인)'};
+  if(cmpVer(nv,opt.ver)<=0)return{ok:true,same:true,result:'이미 최신 v'+opt.ver+' (방금 GitHub에 올렸다면 1~2분 뒤 다시)'};
+  const gk='q24UpdTry:'+opt.app;let g={};try{g=JSON.parse(ls.get(gk)||'{}')}catch{}
+  if(g.to===nv&&Date.now()-g.at<10*60000)return{ok:false,result:'v'+nv+'(으)로 새로고침했는데도 v'+opt.ver+' · 10분 뒤 다시 시도'};
+  for(let i=0;i<1440&&!isIdle();i++)await new Promise(r=>setTimeout(r,5000));   // 손님 사용·입력 중이면 끝날 때까지 (최대 2시간)
+  ls.set(gk,JSON.stringify({to:nv,at:Date.now()}));
+  if(!quiet)showMsg('업데이트','본사에서 새 버전 v'+nv+'(으)로 업데이트합니다. 저장된 자료는 그대로입니다.',5000);
+  return{ok:true,result:'v'+opt.ver+' → v'+nv+' 새로고침',after:()=>setTimeout(async()=>{try{const ks=await caches?.keys();if(ks)await Promise.all(ks.map(k=>caches.delete(k)))}catch{}location.reload()},quiet?300:4500)}
+ }finally{updRun=null}})();return updRun}
+ let autoT=0;
+ function autoUpd(){if(autoT||!(VERMIN[opt.app]&&opt.ver&&cmpVer(opt.ver,VERMIN[opt.app])<0))return;
+  autoT=setTimeout(async()=>{let r;try{r=await doUpdate('auto',true)}catch{}if(r?.after){r.after();return}autoT=setTimeout(()=>{autoT=0;autoUpd()},120000)},4000+Math.random()*12000)}
  async function builtin(c){
   switch(c.type){
-   case 'reload':return{ok:true,result:'새로고침',after:()=>location.reload()};
-   case 'update':showMsg('업데이트','본사에서 최신 버전으로 업데이트합니다. 잠시 후 새로고침됩니다.'+(c.text?'\n'+c.text:''),8000);return{ok:true,result:'안내 후 새로고침',after:()=>setTimeout(()=>{try{caches?.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))).finally(()=>location.reload())}catch{location.reload()}},7000)};
+   case 'reload':{for(let i=0;i<1440&&!isIdle();i++)await new Promise(r=>setTimeout(r,5000));return{ok:true,result:'새로고침',after:()=>location.reload()}}
+   case 'update':return await doUpdate('cmd',false);
    case 'getLog':return{ok:true,result:{errs:errs.slice(-30),ua:navigator.userAgent}};
    case 'getInfo':{let st=null;try{const e=await navigator.storage?.estimate();if(e)st={usedMB:Math.round(e.usage/1048576),quotaMB:Math.round(e.quota/1048576)}}catch{}let x={};try{x=opt.info()||{}}catch{}return{ok:true,result:{app:opt.app,ver:opt.ver,dev:devName(),hwid:opt.hwid(),screen:screen.width+'x'+screen.height,storage:st,online:navigator.onLine,...x}}}
    case 'message':showMsg('본사 알림',c.text||'',120000);return{ok:true,result:'표시함'};

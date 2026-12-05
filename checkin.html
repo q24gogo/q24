@@ -364,7 +364,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
 
 <!-- ---------- 설정 페이지 (⚙) ---------- -->
 <section id="settingsPage" hidden aria-label="설정">
- <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.33</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
+ <header><div class="brand"><h1>⚙ 설정 <span class="verBadge" id="verBadge">v2.34</span></h1></div><div class="hdrRight"><button id="closeSettings" class="primary" type="button">닫고 입장 화면으로</button></div></header>
  <div class="spBody">
   <section class="card"><h2>카메라</h2>
    <div class="row"><button id="restart" type="button">카메라 재시작</button><select id="facing" aria-label="카메라 방향"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></div>
@@ -810,7 +810,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.33',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.34',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2672,7 +2672,7 @@ const HQ=(()=>{
   if(t===base+'/pw'){if(!s)return;let o;try{o=await unseal(s)}catch{return}   // 본사가 비밀번호를 바꿈 (지금 비밀번호로 잠긴 안내만 믿음)
    if(o&&typeof o.pass==='string'&&o.pass.length>=4&&o.pass!==cfg.pass&&Date.now()-(+o.at||0)<180*864e5){save({pass:o.pass});showMsg('본사 알림','본사 비밀번호가 바뀌어 새 비밀번호로 다시 연결했습니다.',8000)}return}
   if(t.startsWith(base+'/res/')){const rid=t.slice(base.length+5),w=wait[rid];if(!w)return;let o;try{o=await unseal(s)}catch{o={ok:false,code:'bad_key',msg:'본사 비밀번호가 본사 PC와 다릅니다 (본사 PC에 로그인할 때 쓰는 본사 비밀번호와 같게 넣으세요)'}}clearTimeout(w.t);delete wait[rid];try{client.unsubscribe(t)}catch{}w.ok(o);return}
-  if(t===base+'/ver'){let v=null;try{v=s?await unseal(s):null}catch{}VERMIN=v&&v.minVer&&typeof v.minVer==='object'?v.minVer:{};drawBc();return}
+  if(t===base+'/ver'){let v=null;try{v=s?await unseal(s):null}catch{}VERMIN=v&&v.minVer&&typeof v.minVer==='object'?v.minVer:{};drawBc();if(v?.auto)autoUpd();return}
   if(t.startsWith(base+'/bc/')){if(!s){showBc(t.slice(base.length+4),null);return}let b;try{b=await unseal(s)}catch{return}showBc(t.slice(base.length+4),b);return}
   if(configured()&&t===base+'/x/'+cfg.store){let c;try{c=await unseal(s)}catch{return}await xfer(c);return}
   if(configured()&&t===base+'/cmd/'+cfg.store){if(!s)return;let c;try{c=await unseal(s)}catch{return}await runCmd(c)}
@@ -2723,10 +2723,30 @@ const HQ=(()=>{
   try{client.publish(base+'/ack',await seal({id:c.id,dev:devName(),ok:r?.ok!==false,result:r?.result??''}),{qos:1})}catch{}
   setTimeout(beat,1500);if(r?.after)setTimeout(r.after,800);
  }
+ /* --- 원격 업데이트: 서버의 새 파일을 먼저 받아 두고, 기기가 쉬고 있을 때 새로고침 (저장된 자료는 건드리지 않음) --- */
+ const VRE={owner:/ADMIN_VERSION='(\d+(?:\.\d+)+)'/,checkin:/const VERSION='(\d+(?:\.\d+)+)'/,board:/BOARD_VERSION='(\d+(?:\.\d+)+)'/,score:/SCORE_VERSION='(\d+(?:\.\d+)+)'/};
+ const isIdle=()=>{if(document.querySelector('dialog[open]'))return false;const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&!['checkbox','radio','button'].includes(a.type)&&!a.readOnly)return false;try{if(opt.idle&&opt.idle()===false)return false}catch{}return true};
+ async function srvVer(){const u=location.href.split('#')[0];let t='';try{t=await(await fetch(u,{cache:'reload'})).text()}catch{}
+  if(!(VRE[opt.app]||/x^/).test(t)){try{t=await(await fetch(location.pathname+'?u='+Date.now(),{cache:'no-store'})).text()}catch{}}
+  const m=(VRE[opt.app]||/VERSION='(\d+(?:\.\d+)+)'/).exec(t);return m?m[1]:''}
+ let updRun=null;
+ function doUpdate(why,quiet){if(updRun)return updRun;updRun=(async()=>{try{
+  const nv=await srvVer();if(!nv)return{ok:false,result:'새 버전을 확인하지 못함 (인터넷 확인)'};
+  if(cmpVer(nv,opt.ver)<=0)return{ok:true,same:true,result:'이미 최신 v'+opt.ver+' (방금 GitHub에 올렸다면 1~2분 뒤 다시)'};
+  const gk='q24UpdTry:'+opt.app;let g={};try{g=JSON.parse(ls.get(gk)||'{}')}catch{}
+  if(g.to===nv&&Date.now()-g.at<10*60000)return{ok:false,result:'v'+nv+'(으)로 새로고침했는데도 v'+opt.ver+' · 10분 뒤 다시 시도'};
+  for(let i=0;i<1440&&!isIdle();i++)await new Promise(r=>setTimeout(r,5000));   // 손님 사용·입력 중이면 끝날 때까지 (최대 2시간)
+  ls.set(gk,JSON.stringify({to:nv,at:Date.now()}));
+  if(!quiet)showMsg('업데이트','본사에서 새 버전 v'+nv+'(으)로 업데이트합니다. 저장된 자료는 그대로입니다.',5000);
+  return{ok:true,result:'v'+opt.ver+' → v'+nv+' 새로고침',after:()=>setTimeout(async()=>{try{const ks=await caches?.keys();if(ks)await Promise.all(ks.map(k=>caches.delete(k)))}catch{}location.reload()},quiet?300:4500)}
+ }finally{updRun=null}})();return updRun}
+ let autoT=0;
+ function autoUpd(){if(autoT||!(VERMIN[opt.app]&&opt.ver&&cmpVer(opt.ver,VERMIN[opt.app])<0))return;
+  autoT=setTimeout(async()=>{let r;try{r=await doUpdate('auto',true)}catch{}if(r?.after){r.after();return}autoT=setTimeout(()=>{autoT=0;autoUpd()},120000)},4000+Math.random()*12000)}
  async function builtin(c){
   switch(c.type){
-   case 'reload':return{ok:true,result:'새로고침',after:()=>location.reload()};
-   case 'update':showMsg('업데이트','본사에서 최신 버전으로 업데이트합니다. 잠시 후 새로고침됩니다.'+(c.text?'\n'+c.text:''),8000);return{ok:true,result:'안내 후 새로고침',after:()=>setTimeout(()=>{try{caches?.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))).finally(()=>location.reload())}catch{location.reload()}},7000)};
+   case 'reload':{for(let i=0;i<1440&&!isIdle();i++)await new Promise(r=>setTimeout(r,5000));return{ok:true,result:'새로고침',after:()=>location.reload()}}
+   case 'update':return await doUpdate('cmd',false);
    case 'getLog':return{ok:true,result:{errs:errs.slice(-30),ua:navigator.userAgent}};
    case 'getInfo':{let st=null;try{const e=await navigator.storage?.estimate();if(e)st={usedMB:Math.round(e.usage/1048576),quotaMB:Math.round(e.quota/1048576)}}catch{}let x={};try{x=opt.info()||{}}catch{}return{ok:true,result:{app:opt.app,ver:opt.ver,dev:devName(),hwid:opt.hwid(),screen:screen.width+'x'+screen.height,storage:st,online:navigator.onLine,...x}}}
    case 'message':showMsg('본사 알림',c.text||'',120000);return{ok:true,result:'표시함'};
@@ -2822,7 +2842,7 @@ async function hqDeviceRegister(){
 function hqShowStorePw(){const c=Remote.config();document.getElementById('hqMsg')?.remove();HQ.showMsg('업주 웹 접속 정보 (본사 요청)','매장 코드: '+c.site+'\n비밀번호: ●●●●●●  (아래 [보기]를 누르면 10초 보입니다)\n\n이 창은 1분 뒤 닫힙니다.',60000);
  const box=document.querySelector('#hqMsg div div:nth-child(2)'),btn=document.createElement('button');btn.type='button';btn.textContent='보기';btn.style.cssText='margin-top:10px;padding:10px 18px;font:700 18px system-ui;border-radius:10px;border:1px solid #888;background:#f4f4f4';
  btn.onclick=()=>{box.textContent='매장 코드: '+c.site+'\n비밀번호: '+(c.pass||'(없음)');setTimeout(()=>{if(box.isConnected)box.textContent='매장 코드: '+c.site+'\n비밀번호: ●●●●●●'},10000)};box.after(btn)}
-HQ.init({app:'checkin',label:'인식기',kind:'C',ver:VERSION,hwid:()=>HQ_DEV_ID,backup:()=>{if(!db)throw Error('회원 저장소가 아직 열리지 않음');return tbBuild()},restore:hqTbRestore,
+HQ.init({app:'checkin',label:'인식기',kind:'C',ver:VERSION,idle:()=>document.getElementById('settingsPage')?.hidden!==false&&!busy,hwid:()=>HQ_DEV_ID,backup:()=>{if(!db)throw Error('회원 저장소가 아직 열리지 않음');return tbBuild()},restore:hqTbRestore,
  info:()=>({storeName:(()=>{try{const mc=JSON.parse(localStorage.getItem('q24Mcfg')||'null'),site=String(Remote.config().site||'').trim();return mc&&String(mc.site||'').trim()===site?String(mc.name||'').trim():''}catch{return ''}})(),bat:BAT.level,charging:BAT.charging,members:members.length,withHq:members.filter(m=>m.hq).length,inNow:Object.keys(visits?.open||{}).length,site:(()=>{try{return Remote.config().site}catch{return ''}})()}),
  handles:['reload','update','getLog','getInfo','message','lock','unlock','ownerPwReset','setConfig'],
  onCmd:async c=>{
