@@ -36,7 +36,7 @@
  if(!confirm('이 기기를 "'+n+'" (매장 코드 '+s+') 인식기(으)로 설정할까요?\n\n매장 연결 설정이 바뀝니다. 이 기기에 있던 다른 자료는 그대로 둡니다.'))return;
  const J=k=>{try{return JSON.parse(localStorage.getItem(k))||{}}catch{return {}}},W=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
  const r=J('q24Remote');Object.assign(r,{enabled:true,broker:q.get('b')||r.broker||'wss://broker.emqx.io:8084/mqtt',site:s,pass:p});W('q24Remote',r);
- if(q.get('t')){const nt=J('q24Ntfy');Object.assign(nt,{enabled:true,server:q.get('sv')||nt.server||'https://ntfy.sh',topic:q.get('t')});W('q24Ntfy',nt)}
+
  alert('✅ "'+n+'" 인식기 설정을 마쳤습니다.\n\n크롬 메뉴(⋮) → 홈 화면에 추가 로 앱처럼 설치해 두세요.');
 })();
 </script>
@@ -443,18 +443,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
     <button id="gkSave" class="primary" type="button">저장</button><button id="gkReset" type="button">기본 문구로</button></div>
    <p class="hint" style="margin:6px 0 0">오른쪽에서 왼쪽으로 흐릅니다. 문구 앞에 🎱 가 자동으로 붙습니다. 길이에 맞춰 같은 속도로 흐르게 맞춥니다.</p>
   </section>
-  <section class="card wide"><h2>입장 알림 (ntfy)</h2>
-   <div class="settings">
-    <label for="ntEnabled"><b>알림 사용 (ON / OFF)</b></label><input id="ntEnabled" type="checkbox">
-    <label for="ntServer">ntfy 서버 주소</label><input id="ntServer" placeholder="https://ntfy.sh" autocomplete="off">
-    <label for="ntTopic">토픽 이름 (관리자 웹과 동일)</label><input id="ntTopic" placeholder="예: q24-gabriel-x7k2m9" autocomplete="off">
-    <label for="ntToken">접근 토큰 (선택 · 보호된 토픽)</label><input autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore class="secret" id="ntToken" type="text" placeholder="tk_… (없으면 비움)">
-    <label for="ntCheckin">입장 회원 알림</label><input id="ntCheckin" type="checkbox" checked>
-    <label for="ntRegister">신규 등록 알림</label><input id="ntRegister" type="checkbox" checked>
-   </div>
-   <div class="row" style="margin-top:10px"><button id="ntSave" class="primary" type="button">저장</button><button id="ntTest" type="button">테스트 알림 보내기</button><button id="ntRandom" type="button">토픽 자동 생성</button><span id="ntStatus" class="hint">알림 꺼짐</span></div>
-   <p class="hint">신규 등록·입장이 생기면 ntfy로 알림을 보냅니다. 관리자 웹(또는 휴대폰 ntfy 앱)에서 <b>같은 서버·토픽</b>을 구독하면 바로 표시됩니다. 구독 주소: <b id="ntUrl">—</b><br>ntfy.sh 공개 서버는 토픽 이름을 아는 사람이면 누구나 볼 수 있으므로 <b>"토픽 자동 생성"</b>으로 추측하기 어려운 이름을 쓰세요. 알림에는 이름/닉네임과 입장 시간만 들어가며 전화번호·얼굴 정보는 보내지 않습니다.</p>
-  </section>
+  <section class="card wide"><h2>알림</h2><p class="hint" style="margin:0">입장·신규 등록·퇴실 요청 알림은 <b>본사 클라우드</b>로 사장님 폰에 보냅니다. 받을 폰에서 <b>업주 웹 → ⚙ 설정 → 🔔 폰 알림</b>을 켜 주세요. (본사 연결이 켜져 있어야 합니다)</p></section>
   <section class="card wide"><h2>회원 관리 (<span id="memberCount">0</span>명)</h2>
    <div class="row" style="margin:0 0 12px"><input id="memberSearch" placeholder="이름 · 회원 코드 · 전화번호 검색" style="flex:1;margin:0"><button id="clearAll" class="danger" type="button">전체 삭제</button></div>
    <div id="members"></div>
@@ -743,74 +732,24 @@ const Remote=(()=>{
 document.getElementById('rmSave').onclick=()=>{const g=id=>document.getElementById(id);if(g('rmSite').value.trim())g('rmEnabled').checked=true;Remote.save({enabled:g('rmEnabled').checked,broker:g('rmBroker').value.trim()||'wss://broker.emqx.io:8084/mqtt',site:g('rmSite').value.trim(),pass:g('rmPass').value});toast('원격 설정을 저장했습니다.')};
 document.getElementById('rmSync').onclick=()=>{Remote.pushState();Remote.pushMembers();toast(Remote.isOnline()?'현재 상태를 다시 보냈습니다.':'원격에 연결되어 있지 않습니다.')};
 
-/* ---------- 입장 알림: ntfy (ON/OFF) ----------
- POST <서버>/  JSON {topic,title,message,tags,priority} · 관리자 웹/ntfy 앱이 같은 토픽을 구독해 표시
- tags 에 'q24-checkin' / 'q24-register' / 'q24-test' 를 넣어 관리자 웹이 구분할 수 있게 함 */
+/* ---------- 알림: 본사 클라우드로 (예전 ntfy 대신) ----------
+ · 사장님 폰(업주 웹에서 켠 폰): 입장 · 신규 등록 · 퇴실 요청
+ · 회원 폰(회원 웹에서 켠 폰): 매장 메시지 · 월회원 만기 · 퇴실 완료 */
 const Ntfy=(()=>{
- const KEY='q24Ntfy';
- let cfg=Object.assign({enabled:false,server:'https://ntfy.sh',topic:'',token:'',checkin:true,register:true},(()=>{try{return JSON.parse(localStorage.getItem(KEY))||{}}catch{return {}}})());
- const g=id=>document.getElementById(id);
  const tm=t=>new Date(t).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
- const subUrl=()=>cfg.topic.trim()?cfg.server.replace(/\/+$/,'')+'/'+cfg.topic.trim():'—';
- function ui(text){const el=g('ntStatus');if(el){el.textContent=text||(cfg.enabled?(cfg.topic.trim()?'✅ 알림 켜짐':'토픽 이름을 입력해 주세요'):'알림 꺼짐');el.style.fontWeight='700';el.style.color=/⚠|실패/.test(el.textContent)?'#a83732':cfg.enabled?'#087f70':''}const u=g('ntUrl');if(u)u.textContent=subUrl()}
- async function post(msg,tryN=0){
-  if(!cfg.enabled&&!msg._test)return false;
-  if(!cfg.topic.trim()){ui('토픽 이름이 없습니다');return false}
-  const body={topic:cfg.topic.trim(),title:msg.title,message:msg.message,tags:msg.tags,priority:msg.priority||3};
-  const headers={'Content-Type':'application/json'};if(cfg.token.trim())headers.Authorization='Bearer '+cfg.token.trim();
-  try{
-   const r=await fetch(cfg.server.replace(/\/+$/,'')+'/',{method:'POST',headers,body:JSON.stringify(body)});
-   if(!r.ok)throw Error('HTTP '+r.status+(r.status===403||r.status===401?' (토큰/권한 확인)':r.status===429?' (전송 한도 초과)':''));
-   ui('최근 전송 '+tm(Date.now())+' · '+msg.title);return true;
-  }catch(e){
-   ui('전송 실패: '+(e.message||e)+(tryN<2?' · 잠시 후 재시도':''));
-   if(tryN<2)setTimeout(()=>post(msg,tryN+1),10000*(tryN+1));return false;
-  }
- }
- /* type: 'checkin' | 'register' · v: 입실 기록(memberInfo + inAt + via) */
- function notify(type,v){
-  if(!cfg.enabled||!v)return;
-  if(type==='register'&&!cfg.register)return;if(type==='checkin'&&!cfg.checkin)return;
-  // 신규: "신규 OOO님이 등록하셨습니다." · 기존 회원: "OOO님이 입장하셨습니다." + 입장 시간
-  const vn=v.nick||v.name,line=type==='register'?'신규 '+vn+'님이 등록하셨습니다.':vn+'님이 입장하셨습니다.';
+ function send(kind,members,title,body){try{if(typeof HQ==='undefined'||!HQ.state().cloud)return;HQ.req('pushSend',{kind,members,title,body:String(body||'').slice(0,200),url:kind[0]==='o'?'owner.html':'member.html'},10000).catch(()=>{})}catch{}}
+ function notify(type,v){if(!v)return;const vn=v.nick||v.name,reg=type==='register';
   const via=v.via==='번호'?' (번호로 입장)':v.via==='사진등록'?' (사진으로 등록)':'';
-  post({title:line,message:line+'\n입장 시간 '+tm(v.inAt||Date.now())+via,
-   tags:[type==='register'?'new':'white_check_mark','q24-'+type],priority:type==='register'?4:3});
- }
- /* 회원 웹: 회원 개인 토픽·공지 토픽으로 보내기 (관리자 알림 ON/OFF 와 무관) */
- async function sendTo(topic,msg){
-  if(!topic)return false;const headers={'Content-Type':'application/json'};if(cfg.token.trim())headers.Authorization='Bearer '+cfg.token.trim();
-  try{const r=await fetch(cfg.server.replace(/\/+$/,'')+'/',{method:'POST',headers,body:JSON.stringify({topic,title:msg.title,message:msg.message,tags:msg.tags||[],priority:msg.priority||3})});return r.ok}catch{return false}
- }
- function outRequest(v,src='회원 웹'){if(!cfg.enabled||!cfg.topic.trim())return;post({title:(v.nick||v.name)+'님 퇴실 (정산 대기)',message:(v.nick||v.name)+'님이 '+src+'에서 퇴실했습니다.\n입실 '+tm(v.inAt)+' · 결제·미수 확인 후 관리자 웹에서 퇴실 처리해 주세요.',tags:['wave','q24-outreq'],priority:4})}
- function fill(){g('ntEnabled').checked=cfg.enabled;g('ntServer').value=cfg.server;g('ntTopic').value=cfg.topic;g('ntToken').value=cfg.token;g('ntCheckin').checked=cfg.checkin;g('ntRegister').checked=cfg.register;ui()}
- const newTopic=()=>{const a=crypto.getRandomValues(new Uint8Array(8));return 'q24-'+[...a].map(b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('')};
- function fail(msg){ui('⚠ '+msg);toast('⚠ '+msg,5000);return false}
- function save(){
-  let sv=(g('ntServer').value.trim()||'https://ntfy.sh').replace(/\/+$/,'');
-  if(!/^https?:\/\//i.test(sv))sv='https://'+sv;   // 주소만 쓴 경우 https:// 자동
-  sv=sv.replace(/^http:\/\//i,'https://');g('ntServer').value=sv;
-  let tp=g('ntTopic').value.trim().replace(/\s+/g,'-');g('ntTopic').value=tp;
-  if(tp&&!/^[A-Za-z0-9_-]{1,64}$/.test(tp)){g('ntEnabled').checked=false;cfg.enabled=false;try{localStorage.setItem(KEY,JSON.stringify(cfg))}catch{}return fail('토픽 이름은 영문·숫자·-·_ 만 쓸 수 있습니다 (한글 불가). "토픽 자동 생성"을 눌러 주세요.')}
-  // 알림을 켰는데 토픽이 없으면 자동으로 만들어 줌
-  if(g('ntEnabled').checked&&!tp){tp=newTopic();g('ntTopic').value=tp;toast('토픽을 자동으로 만들었습니다: '+tp+' · 관리자 웹 ⚙ 설정에도 같은 토픽을 넣어 주세요.',8000)}
-  cfg={enabled:g('ntEnabled').checked,server:sv,topic:tp,token:g('ntToken').value,checkin:g('ntCheckin').checked,register:g('ntRegister').checked};
-  try{localStorage.setItem(KEY,JSON.stringify(cfg))}catch{}
-  ui();return true;
- }
- g('ntSave').onclick=()=>{if(save())toast(cfg.enabled?'ntfy 알림을 켰습니다.':'ntfy 설정을 저장했습니다(알림 꺼짐).')};
- g('ntEnabled').onchange=()=>{if(save())toast(cfg.enabled?'ntfy 알림 ON':'ntfy 알림 OFF')};
- for(const id of ['ntCheckin','ntRegister'])g(id).onchange=()=>save();
- g('ntRandom').onclick=()=>{g('ntTopic').value=newTopic();save();toast('토픽을 만들었습니다. 관리자 웹에도 같은 토픽을 넣어 주세요.',5000)};
- g('ntTest').onclick=async()=>{if(!save()||!cfg.topic)return fail('토픽 이름이 없습니다. "토픽 자동 생성"을 눌러 주세요.');ui('테스트 전송 중…');const ok=await post({_test:true,title:'Q24 테스트 알림',message:'인식기 알림이 정상입니다. ('+new Date().toLocaleString('ko-KR')+')',tags:['bell','q24-test'],priority:3});toast(ok?'테스트 알림을 보냈습니다.':'테스트 알림 전송에 실패했습니다.')};
- ui();
- return{notify,fill,sendTo,outRequest,config:()=>({...cfg})};
+  send(reg?'oReg':'oIn',['@owner'],reg?'🆕 신규 '+vn+'님 등록':'✅ '+vn+'님 입장','입장 시간 '+tm(v.inAt||Date.now())+via)}
+ function outRequest(v,src='회원 웹'){if(!v)return;const vn=v.nick||v.name;send('oOut',['@owner'],'👋 '+vn+'님 퇴실 (정산 대기)',src+'에서 퇴실 · 입실 '+tm(v.inAt)+' · 결제 확인 후 퇴실 처리해 주세요')}
+ function toMember(id,kind,title,body){if(id)send(kind,[id],title,body)}
+ return{notify,outRequest,toMember,sendTo:async()=>false,fill(){},config:()=>({})};
 })();
 </script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.43',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.44',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2310,15 +2249,15 @@ const MemberGate=(()=>{
  function couponsOf(id){return live(ledger?.coupons).filter(c=>c.memberId===id&&!c.usedAt).length}
  function monBalOf(id){let s=0;for(const f of live(ledger?.fees))if(f.memberId===id)s+=num(f.amount);for(const p of live(ledger?.pays))if(p.memberId===id)s-=num(p.monUse);return s}
  function msgsOf(id){const lim=Date.now()-30*864e5;return live(ledger?.msgs).filter(x=>x.memberId===id&&(x.at||0)>lim).sort((a,b)=>b.at-a.at).slice(0,10).map(x=>({text:String(x.text||''),at:x.at}))}
- /* 관리자가 보낸 알림 · 월회원 만기 3일 전 → 회원 개인 알림(ntfy)으로 보내기 (한 번씩만) */
+ /* 관리자가 보낸 알림 · 월회원 만기 3일 전 → 회원 폰 알림(클라우드)으로 보내기 (한 번씩만) */
  const SENT_K='q24MemPushSent';
  function pushPending(){
   if(!ledger)return;let sent={};try{sent=JSON.parse(store.get(SENT_K))||{}}catch{}
-  const now=Date.now(),users=Object.values(acc.users||{}).filter(u=>u.topic),tpOf=id=>users.filter(u=>u.memberId===id).map(u=>u.topic);let ch=false;
-  for(const x of live(ledger.msgs)){if(sent[x.id]||(x.at||0)<now-2*864e5)continue;sent[x.id]=now;ch=true;for(const tp of tpOf(x.memberId))Ntfy.sendTo(tp,{title:storeInfo().name||'Q24',message:String(x.text||''),tags:['bell']})}
+  const now=Date.now();let ch=false;
+  for(const x of live(ledger.msgs)){if(sent[x.id]||(x.at||0)<now-2*864e5)continue;sent[x.id]=now;ch=true;Ntfy.toMember(x.memberId,'msg','💌 '+(storeInfo().name||'Q24'),String(x.text||''))}
   const t=ymdL(now);
   for(const m of live(ledger.monthly)){if(!m.active||!m.end)continue;const left=Math.round((new Date(m.end+'T00:00:00')-new Date(t+'T00:00:00'))/864e5);if(left<0||left>3)continue;const k='mx-'+m.memberId+'-'+m.end;if(sent[k])continue;sent[k]=now;ch=true;
-   const d=new Date(m.end+'T00:00:00');for(const tp of tpOf(m.memberId))Ntfy.sendTo(tp,{title:storeInfo().name||'Q24',message:'월회원 만기일이 '+(d.getMonth()+1)+'월 '+d.getDate()+'일입니다.',tags:['calendar']})}
+   const d=new Date(m.end+'T00:00:00');Ntfy.toMember(m.memberId,'msg','📅 '+(storeInfo().name||'Q24'),'월회원 만기일이 '+(d.getMonth()+1)+'월 '+d.getDate()+'일입니다.')}
   if(ch){for(const k in sent)if(sent[k]<now-40*864e5)delete sent[k];store.set(SENT_K,JSON.stringify(sent))}
  }
  setInterval(()=>{try{pushPending()}catch{}},3600e3);
@@ -2356,7 +2295,7 @@ const MemberGate=(()=>{
  }
  function suggFor(id){return suggs.filter(x=>x.memberId===id&&!x.del).slice(-20).reverse().map(x=>({id:x.id,at:x.at,done:!!x.done,msgs:x.msgs.map(g=>({f:g.f,t:g.t,at:g.at}))}))}
  function homeOf(m){return{polls:pollsFor(m.id),sugg:suggFor(m.id)}}
- function notifyMember(memberId,title,message){const u=Object.values(acc.users).find(x=>x.memberId===memberId);if(u?.topic)try{Ntfy.sendTo(u.topic,{title,message,tags:['speech_balloon']})}catch{}}
+ function notifyMember(){}   /* 건의 답변 알림은 업주 웹이 클라우드로 바로 보냄 */
  /* 업주 웹 → 건의 회신 · 완료 */
  function suggCmd(cmd){
   const x=suggs.find(s=>s.id===cmd.id);if(!x)return{ok:false,reason:'건의를 찾을 수 없음'};
@@ -2542,6 +2481,7 @@ const MemberGate=(()=>{
     if(tp)Ntfy.sendTo(tp,{title:'Q24 알림 연결 완료',message:(storeInfo().name)+' 알림을 이 기기로 받습니다.',tags:['white_check_mark']});
     return{ok:true,msg:tp?'알림을 켰습니다.':'알림을 껐습니다.',me:me(u)};
    }
+   case 'ptk':{const t=await HQ.ptk(m.id);return t?{ok:true,ptk:t,mid:m.id}:E('이 매장은 아직 본사(클라우드) 연결 전입니다.')}
    case 'pw':{
     if(await pwHash(q.old||'',u.salt)!==u.hash)return E('지금 비밀번호가 맞지 않습니다.');
     if(String(q.pw||'').length<4)return E('새 비밀번호는 4자 이상으로 정해 주세요.');
@@ -2599,9 +2539,9 @@ const MemberGate=(()=>{
  function onConnect(){if(mcfg&&mcfg._site!==siteNow())mcfg=null;ensureKeys().then(()=>{publishDir();schedulePub()}).catch(e=>console.warn('member keys',e));pubPolls();pubSugg()}
  setInterval(()=>{if(R().online){dirSent='';publishDir()}},60000);   // 생존 신호
  function onClosed(v){   // 퇴실이 끝나면 본인에게 알림
-  const u=Object.values(acc.users).find(x=>x.memberId===v.id);if(!u?.topic)return;
+  if(!v?.id)return;
   const amt=v.amount!==''&&v.amount!=null&&Number(v.amount)>0?' · '+Number(v.amount).toLocaleString('ko-KR')+'원':'';
-  Ntfy.sendTo(u.topic,{title:'퇴실 완료',message:(storeInfo().name)+' 퇴실 처리되었습니다.\n이용 '+durText((v.outAt||Date.now())-v.inAt)+amt+(v.method?' · '+v.method:'')+'\n이용해 주셔서 감사합니다.',tags:['wave']});
+  Ntfy.toMember(v.id,'inout','🚪 퇴실 완료 · '+(storeInfo().name),'이용 '+durText((v.outAt||Date.now())-v.inAt)+amt+(v.method?' · '+v.method:'')+' · 이용해 주셔서 감사합니다.');
  }
  const uidOf=id=>Object.values(acc.users).find(u=>u.memberId===id)?.uid||'';
  function reset(id){const u=Object.values(acc.users).find(x=>x.memberId===id);if(!u)return false;for(const [k,x] of Object.entries(acc.tokens))if(x.uid===u.uid)delete acc.tokens[k];delete acc.users[u.uid];saveAcc();Remote.pushMembers();return true}
@@ -2648,6 +2588,10 @@ const HQ=(()=>{
  const linkReady=()=>!!(cfg.on&&cfg.code&&cfg.pass);
  const configured=()=>linkReady()&&/^Q24-\d{4}$/.test(cfg.store);
  const devName=()=>cfg.dev||(cfg.store?cfg.store+'-'+opt.label+'-'+opt.hwid():opt.label+'-'+opt.hwid());
+ /* 회원 폰 알림 증표: 이 회원 번호로 알림을 받아도 된다는 표시 (본사 비밀번호로 만든 열쇠로 서명 · 서버가 확인) */
+ async function ptk(mid){if(!configured()||!mid)return '';const h=a=>[...new Uint8Array(a)].map(b=>b.toString(16).padStart(2,'0')).join('');
+  const key=h(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('q24dev:'+cfg.code+':'+cfg.pass))),k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return h(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode('ptk:'+cfg.store+':'+mid))).slice(0,24)}
  function state(){const fresh=hqAt&&Date.now()-hqAt<5*60000;return{configured:configured(),on:cfg.on,online:online||apiLive(),mq:online,api:apiUrl()?apiOk:null,cloud:!!apiUrl(),hq:apiUrl()?'on':hqOn===null?'unknown':hqOn&&fresh?'on':hqOn===false?'off':'unknown',hqVer,store:cfg.store,dev:cfg.dev,devName:devName(),code:cfg.code}}
  function emit(){try{opt.onState?.(state())}catch{}}
  /* ---- 연결 ---- */
@@ -2839,7 +2783,7 @@ const HQ=(()=>{
     cb(r.ok?(r.cloud?'✅ 본사(클라우드) 연결 완료 · 본사 PC가 꺼져 있어도 됩니다':'✅ 본사 연결 완료 · 본사 PC 응답 확인 (본사 v'+r.ver+')'):'⚠ 서버에는 연결됐지만 '+(r.msg||r.code),!r.ok);return}
    if(i===12)cb('연결 중… (폰 인터넷이 느리면 30초쯤 걸릴 수 있습니다)',false)}
   cb('⚠ 본사 서버에 연결하지 못했습니다. 인터넷(와이파이·데이터)을 확인한 뒤 다시 [저장하고 연결]을 눌러 주세요.',true)}
- return{init,save,config,state,req,start,stop,beat,configured,linkReady,pushErr,showMsg,devName,verify,_seal:o=>seal(o),_unseal:s=>unseal(s)};
+ return{init,save,config,state,req,start,stop,beat,configured,linkReady,pushErr,showMsg,devName,verify,ptk,_seal:o=>seal(o),_unseal:s=>unseal(s)};
 })();
 
 /* ===== 인식기 ↔ 본사 PC 연결 (v2.13) =====

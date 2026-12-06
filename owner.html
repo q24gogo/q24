@@ -489,14 +489,12 @@ a.autoLink{color:#1f6fe0;text-decoration:underline;word-break:break-all;font-wei
   <label>처리자 이름 (기록용)<input id="cBy" placeholder="예: 관리자" autocomplete="off"></label>
   <div class="toolbar" style="margin:10px 0 0"><button type="button" id="cSetupQr" class="primary">📲 인식기·현황판 연결 안내</button></div>
  </fieldset>
- <fieldset><legend>🔔 입장 알림 (ntfy)</legend>
-  <label class="check"><input id="nOn" type="checkbox"><span><b>알림 받기 (ON/OFF)</b> · 신규 등록·입장이 생기면 화면 위에 알림 표시</span></label>
-  <label>ntfy 서버<input id="nServer" placeholder="https://ntfy.sh" autocomplete="off"></label>
-  <label>토픽 (인식기 설정과 동일)<input id="nTopic" placeholder="예: q24-x7k2m9ab" autocomplete="off"></label>
-  <label>접근 토큰 (선택)<input autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore class="secret" id="nToken" type="text"></label>
-  <label class="check"><input id="nPush" type="checkbox"><span>다른 화면을 보고 있을 때 브라우저 알림도 띄우기</span></label>
-  <div class="toolbar" style="margin:12px 0 0"><button type="button" id="nBg" class="primary">📱 관리자 웹을 닫아도 알림 받기 (ntfy 웹 열기)</button></div>
-  <p class="hint" style="margin:6px 0 0">관리자 웹을 닫았거나 화면이 꺼져 있을 때도 받으려면, 이 버튼으로 열리는 ntfy 웹에서 ① <b>구독(Subscribe)</b> ② 설정에서 <b>백그라운드 알림</b> 켜기 ③ 크롬 알림 <b>허용</b> 을 한 번만 하면 됩니다. 앱 설치나 홈 화면 추가는 필요 없습니다(안드로이드 크롬). 알림이 늦으면 휴대폰 설정 → 앱 → Chrome → 배터리를 "제한 없음"으로 바꿔 주세요.</p>
+ <fieldset><legend>🔔 폰 알림 · 알림음</legend>
+  <div class="toolbar" style="margin:4px 0 8px;align-items:center"><button type="button" id="opBtn" class="primary">📲 이 폰으로 알림 받기</button><span class="hint" style="margin:0">상태: <b id="opSt">꺼짐</b></span></div>
+  <label class="check"><input id="op_oIn" type="checkbox" checked><span>✅ 회원 입장</span></label>
+  <label class="check"><input id="op_oReg" type="checkbox" checked><span>🆕 신규 등록</span></label>
+  <label class="check"><input id="op_oOut" type="checkbox" checked><span>👋 퇴실 요청 (정산 대기)</span></label>
+  <p class="hint" style="margin:6px 0 8px">업주 웹을 닫아도 이 폰으로 옵니다 (본사 클라우드). 아이폰은 Safari → 공유 → <b>홈 화면에 추가</b> 후 그 아이콘으로 열어 켜 주세요. 알림이 늦으면 폰 설정 → 앱 → Chrome → 배터리 "제한 없음".</p>
   <label class="check"><input id="cBeep" type="checkbox"><span>알림음</span></label>
   <label class="check"><input id="cBatWarn" type="checkbox"><span>인식기 배터리 30% 미만 경고</span></label>
  </fieldset>
@@ -708,7 +706,7 @@ a.autoLink{color:#1f6fe0;text-decoration:underline;word-break:break-all;font-wei
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const ADMIN_VERSION='2.45';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const ADMIN_VERSION='2.46';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -932,8 +930,8 @@ function onState(o){
  {let ch=false;for(const v of state.open){const p=L.pays[v.key];if(p&&!p.void&&p.open===false){const r=n0(p.unpaidRecv);Object.assign(p,{open:true,at:0,unpaid:0,unpaidRecv:0,unpaidPaid:0,cash:n0(p.cash)+r,updatedAt:Date.now()});ch=true}}if(ch){saveLedger();clearTimeout(ledgerTimer);ledgerTimer=setTimeout(pubLedger,1200)}}   // 재입실
  ingestClosed(state.closed);
  for(const k of Object.keys(pending))if(!state.open.some(v=>v.key===k))delete pending[k];
- if(!firstState&&state.open.some(v=>!prev.has(v.key))&&!NT.active())beep(false);
- if(!firstState&&!NT.active())for(const v of state.open)if(v.outReq&&!prevReq.has(v.key))showAlert({title:DN(v)+'님 퇴실 (정산 대기)',message:'회원 웹에서 퇴실 · 입실 '+hhmm(v.inAt)+' · 결제·미수 확인 후 퇴실 처리',tags:['q24-outreq']});
+ if(!firstState&&state.open.some(v=>!prev.has(v.key)))beep(false);
+ if(!firstState)for(const v of state.open)if(v.outReq&&!prevReq.has(v.key))showAlert({title:DN(v)+'님 퇴실 (정산 대기)',message:'회원 웹에서 퇴실 · 입실 '+hhmm(v.inAt)+' · 결제·미수 확인 후 퇴실 처리',tags:['q24-outreq']});
  firstState=false;render();renderTablet();if($('dlgGame').open)renderGame();if($('dlgForce').open)renderForce();
 }
 function onEvent(e){
@@ -949,40 +947,40 @@ function onEvent(e){
   if(u){delete undoMap[e.cid];if(!e.ok&&u.reopen){const p=L.pays[u.key];if(p){p.open=true;p.at=0;p.unpaid=0;p.updatedAt=Date.now()}touch()}else if(!e.ok){const now=Date.now();const pay=L.pays[u.key];if(pay){pay.void=true;pay.updatedAt=now}for(const id of u.pre){const x=L.prepaid[id];if(x){x.void=true;x.updatedAt=now}}if(u.cp){const c=L.coupons[u.cp];if(c){c.usedAt=0;c.visitKey='';c.updatedAt=now}}touch()}}
  }
  if(e.type==='checkout'&&v.key)ingestClosed([v]);
- if((e.type==='checkin'||e.type==='register')&&!NT.active())beep(e.type==='register');
+ if((e.type==='checkin'||e.type==='register')&&v.name){beep(e.type==='register');showAlert({title:(e.type==='register'?'신규 '+DN(v)+'님 등록':DN(v)+'님 입장'),message:'',tags:[e.type==='register'?'q24-register':'q24-checkin'],time:(e.at||Date.now())/1000})}
  const via=v.via&&v.via!=='얼굴'?' ('+v.via+')':'';
  logs.unshift({at:e.at||Date.now(),text,who:v.name?DN(v)+' ('+v.id+')'+via:'',extra:e.type==='checkout'?(v.method||'')+' '+won(v.amount):''});logs=logs.slice(0,300);
  render();
 }
 function saveHist(){const lim=Date.now()-120*864e5;for(const k of Object.keys(hist))if((hist[k].outAt||0)<lim)delete hist[k];try{localStorage.setItem(HIST_KEY,JSON.stringify(hist))}catch{}}
 
-/* ---------- ntfy 알림 수신 (ON/OFF) ---------- */
-const NT=(()=>{
- let g=0,ctrl=null,lastId='',on=false;
- function dot(st,text){setDot('ntDot','ntText',st==='warn'?'err':st,text)}
- function stop(){g++;try{ctrl?.abort()}catch{}ctrl=null;on=false}
- async function start(){
-  stop();const my=g;
-  if(!cfg.ntOn||!cfg.ntTopic.trim()){dot('','알림 꺼짐');return}
-  on=true;
-  while(my===g){
-   ctrl=new AbortController();dot('warn','알림 연결 중');
-   try{
-    const url=cfg.ntServer.replace(/\/+$/,'')+'/'+encodeURIComponent(cfg.ntTopic.trim())+'/json'+(lastId?'?since='+encodeURIComponent(lastId):'');
-    const h={};if(cfg.ntToken.trim())h.Authorization='Bearer '+cfg.ntToken.trim();
-    const r=await fetch(url,{headers:h,signal:ctrl.signal,cache:'no-store'});
-    if(!r.ok)throw Error('HTTP '+r.status);
-    dot('on','알림 켜짐');
-    const rd=r.body.getReader(),dd=new TextDecoder();let buf='';
-    for(;;){const {done,value}=await rd.read();if(done)break;buf+=dd.decode(value,{stream:true});let i;
-     while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i).trim();buf=buf.slice(i+1);if(!line)continue;let m;try{m=JSON.parse(line)}catch{continue}
-      if(m.event==='message'){lastId=m.id||lastId;if(my===g)showAlert(m)}}}
-    throw Error('연결 종료');
-   }catch(e){if(my!==g)return;dot('err','알림 끊김');await new Promise(r=>setTimeout(r,5000))}
-  }
- }
- return{start,stop,active:()=>on&&cfg.ntOn};
-})();
+/* ---------- 📲 사장님 폰 알림 (본사 클라우드 · 예전 ntfy 대신) ----------
+ 업주 웹을 닫아도 이 폰으로: 입장 · 신규 등록 · 퇴실 요청 (인식기가 보냄) */
+const OP_API=(()=>{try{return (localStorage.getItem('q24HqApiDef')||'https://api.q24.co.kr').replace(/\/+$/,'')}catch{return 'https://api.q24.co.kr'}})(),OP_KEY='q24OwnerPush';
+const NT={start(){},stop(){},active:()=>false};
+function opGet(){try{return Object.assign({on:false,oIn:true,oReg:true,oOut:true},JSON.parse(localStorage.getItem(OP_KEY+'@'+SITE)||'{}'))}catch{return {on:false,oIn:true,oReg:true,oOut:true}}}
+function opSet(o){try{localStorage.setItem(OP_KEY+'@'+SITE,JSON.stringify(o))}catch{}}
+const opOn=()=>opGet().on&&window.Notification&&Notification.permission==='granted';
+const opIOS=()=>(/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))&&!(matchMedia('(display-mode: standalone)').matches||navigator.standalone);
+async function opReg(){let reg=(await navigator.serviceWorker.getRegistrations()).find(r=>/\/owner$/.test(r.scope));if(!reg)reg=await navigator.serviceWorker.register('owner-sw.js?api='+encodeURIComponent(OP_API),{scope:'./owner'});
+ if(!reg.active){const w=reg.installing||reg.waiting;if(w&&w.state!=='activated')await new Promise((res,rej)=>{const t=setTimeout(()=>rej(Error('알림 준비가 늦어집니다. 새로고침 후 다시 눌러 주세요')),15000);w.addEventListener('statechange',()=>{if(w.state==='activated'){clearTimeout(t);res()}})})}return reg}
+async function opPost(sub){const o=opGet(),r=await HQ.req('pushSub',{endpoint:sub.endpoint,prefs:{oIn:o.oIn,oReg:o.oReg,oOut:o.oOut,quiet:false}},12000);if(!r||!r.ok)throw Error(r?.msg||'본사(클라우드)에 등록하지 못했습니다');opSet({...o,on:true,at:Date.now()})}
+async function opEnable(){if(opIOS())return toast('아이폰: Safari 공유(□↑) → "홈 화면에 추가" → 홈 화면 아이콘으로 열어 다시 눌러 주세요.',6000);
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!window.Notification)return toast('이 브라우저는 알림을 받을 수 없습니다. 크롬으로 열어 주세요.',5000);
+ if(!HQ.state().cloud)return toast('본사(클라우드) 연결이 켜져 있어야 합니다. 아래 본사 연결을 먼저 확인해 주세요.',5000);
+ let p=Notification.permission;if(p==='default')p=await Notification.requestPermission();if(p!=='granted')return toast('알림이 막혀 있습니다. 브라우저 설정 → 사이트 설정 → 알림에서 허용해 주세요.',6000);
+ $('opSt').textContent='켜는 중…';
+ try{const reg=await opReg(),k=await (await fetch(OP_API+'/api/push/key')).json();let sub=await reg.pushManager.getSubscription();
+  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(atob(k.key.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-k.key.length%4)%4)),c=>c.charCodeAt(0))});
+  await opPost(sub);toast('✅ 이 폰으로 매장 알림을 받습니다.',4000)}catch(e){toast('알림을 켜지 못했습니다: '+e.message,5000)}opFill()}
+async function opDisable(){try{const reg=(await navigator.serviceWorker.getRegistrations()).find(r=>/\/owner$/.test(r.scope)),sub=reg&&await reg.pushManager.getSubscription();
+ if(sub){fetch(OP_API+'/api/push/unsub',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:sub.endpoint})}).catch(()=>{});await sub.unsubscribe()}}catch{}opSet({...opGet(),on:false});toast('폰 알림을 껐습니다.');opFill()}
+async function opSync(){if(!opGet().on||!window.Notification||Notification.permission!=='granted'||!HQ.state().cloud)return;const o=opGet();if(Date.now()-(o.at||0)<20*3600000)return;
+ try{const reg=(await navigator.serviceWorker.getRegistrations()).find(r=>/\/owner$/.test(r.scope)),sub=reg&&await reg.pushManager.getSubscription();if(sub)await opPost(sub)}catch{}}
+function opFill(){const o=opGet(),st=$('opSt');if(!st)return;st.textContent=opOn()?'켜짐':opIOS()?'홈 화면 추가 필요':'꺼짐';$('opBtn').textContent=opOn()?'🔕 이 폰 알림 끄기':'📲 이 폰으로 알림 받기';
+ for(const k of ['oIn','oReg','oOut'])$('op_'+k).checked=o[k]!==false}
+$('opBtn').onclick=()=>opOn()?opDisable():opEnable();
+for(const k of ['oIn','oReg','oOut'])$('op_'+k).onchange=async()=>{const o=opGet();o[k]=$('op_'+k).checked;opSet({...o,at:0});await opSync();toast('저장했습니다.')};
 function showAlert(m){
  const tags=m.tags||[],isSettle=tags.includes('q24-settle'),isNew=tags.includes('q24-register')||isSettle||tags.includes('q24-outreq'),t=m.time?m.time*1000:Date.now();
  const lines=String(m.message||'').split('\n'),title=m.title||lines[0]||'알림',sub=lines.slice(m.title&&lines[0]===m.title?1:0).join(' · ');
@@ -990,7 +988,6 @@ function showAlert(m){
  box.append(el('button',{type:'button',textContent:'✕',onclick:()=>box.remove()}));
  $('alerts').prepend(box);while($('alerts').children.length>4)$('alerts').lastChild.remove();setTimeout(()=>box.remove(),isNew?40000:20000);
  beep(isNew);
- logs.unshift({at:t,text:'알림(ntfy)',who:title,extra:sub});logs=logs.slice(0,300);render();
  if(cfg.ntPush&&document.hidden&&window.Notification&&Notification.permission==='granted'){try{new Notification(title,{body:sub,tag:'q24-'+(m.id||t)})}catch{}}
 }
 
@@ -1864,7 +1861,7 @@ function download(name,text,type){const a=el('a',{href:URL.createObjectURL(new B
 /* ---------- 설정 ---------- */
 function openSettings(){
  const g=$;g('cBroker').value=cfg.broker;g('cSite').value=cfg.site;g('cPass').value=cfg.pass;g('cBy').value=cfg.by;
- g('nOn').checked=cfg.ntOn;g('nServer').value=cfg.ntServer;g('nTopic').value=cfg.ntTopic;g('nToken').value=cfg.ntToken;g('nPush').checked=cfg.ntPush;g('cBeep').checked=cfg.beep;g('cBatWarn').checked=cfg.batWarn!==false;
+ opFill();g('cBeep').checked=cfg.beep;g('cBatWarn').checked=cfg.batWarn!==false;
  renderTariffForm();g('fMonth').value=cfg.monthFee?num(cfg.monthFee):'';g('fTime').value=cfg.timeRate?num(cfg.timeRate):'';g('fUnit').value=String(cfg.timeUnit||10);g('cpOn').checked=cfg.cpOn;g('cpDays').value=cfg.cpDays;
  g('wOn').checked=!!MC.webOn;g('wName').value=MC.name&&MC.name!==SITE?MC.name:'';g('wName').placeholder='예: Q24-가브리엘당구클럽 (비우면 '+(SITE||'매장 코드')+')';g('wNameLab').firstChild.textContent='매장 이름 · 코드 '+(SITE||'?');g('wAddrLab').firstChild.textContent='주소 · '+(SITE||'?')+' 매장';g('wAddr').value=MC.addr||'';g('wTier').value=MC.tier==='pro'?'pro':'std';g('wInfo').value=MC.info||'';
  g('wCut').value=String(MC.dayCut??6);
@@ -1875,7 +1872,7 @@ function openSettings(){
 const SET_SUM=[
  ['tfSet',()=>'오전 '+num(TF.am.fee)+' · 초과 '+num(TF.am.over)+' · 평일 '+TF.am.h+'시간 / 주말·공휴일 '+TF.wkH+'시간'],
  ['연결',()=>(MC.name&&MC.name!==SITE?MC.name+' · ':'')+'코드 '+(cfg.site||'없음')+' · '+(online?'연결됨':'끊김')],
- ['입장 알림',()=>cfg.ntOn?'켜짐 · '+(cfg.ntTopic||'토픽 없음'):'꺼짐'],
+ ['폰 알림',()=>opOn()?'이 폰 켜짐':'꺼짐'],
  ['기타 요금',()=>'월회비 '+(cfg.monthFee?num(cfg.monthFee)+'원':'—')+' · 시간팀 '+(cfg.timeRate?num(cfg.timeRate)+'원/'+(cfg.timeUnit||10)+'분':'—')+' · 쿠폰 '+(cfg.cpOn?(cfg.cpDays||6)+'일 연속':'꺼짐')],
  ['강제 입실',()=>'테스트용 · 회원 관리 탭의 [입실]과 같음'],
  ['회원 웹',()=>MC.webOn?'사용 · '+(MC.name||SITE)+(MC.geo?.on?' · GPS '+(MC.geo.r||1000)+'m':''):'꺼짐'],
@@ -1899,27 +1896,18 @@ $('fmUnpaid').onsubmit=e=>{e.preventDefault();const id=upTarget;if(!id)return;co
  if(!amt)return $('uErr').textContent='받은 금액을 넣어 주세요.';if(amt>left)return $('uErr').textContent='남은 미수('+won(left)+')보다 많습니다.';
  payUnpaid(id,amt,$('uMethod').value,$('uMemo').value.trim(),$('uDate').value);$('dlgUnpaid').close()};
 $('qUp').oninput=()=>renderUnpaid();
-$('nBg').onclick=()=>{
- const sv=($('nServer').value.trim()||'https://ntfy.sh').replace(/\/+$/,''),tp=$('nTopic').value.trim();
- if(!tp){$('cErr').textContent='먼저 ntfy 토픽(인식기 설정과 같은 이름)을 입력해 주세요.';$('nTopic').focus();return}
- if(!/^[A-Za-z0-9_-]{1,64}$/.test(tp)){$('cErr').textContent='토픽은 영문·숫자·-·_ 만 쓸 수 있습니다.';return}
- window.open(sv+'/'+encodeURIComponent(tp),'_blank','noopener');
-};
 $('cCancel').onclick=()=>$('dlgConn').close();
 $('fmConn').onsubmit=e=>{
  e.preventDefault();const b=$('cBroker').value.trim()||DEF_BROKER;
  if(!/^wss?:\/\//.test(b)){$('cErr').textContent='브로커 주소는 wss:// 로 시작해야 합니다.';return}
  if(!$('cSite').value.trim()){$('cErr').textContent='매장 코드를 입력해 주세요.';return}
  if(!$('cPass').value.trim()){$('cErr').textContent='암호 키를 입력해 주세요. (인식기와 같은 값)';return}
- const ns=($('nServer').value.trim()||'https://ntfy.sh').replace(/\/+$/,''),nt=$('nTopic').value.trim();
- if($('nOn').checked&&!nt){$('cErr').textContent='알림을 켜려면 ntfy 토픽을 입력해 주세요.';return}
- if(nt&&!/^[A-Za-z0-9_-]{1,64}$/.test(nt)){$('cErr').textContent='토픽은 영문·숫자·-·_ 만 쓸 수 있습니다.';return}
  if(!readTariffForm())return;
  const prev=cfg;
  cfg={...cfg,broker:b,site:$('cSite').value.trim(),pass:$('cPass').value,by:$('cBy').value.trim()||'관리자',
-  ntOn:$('nOn').checked,ntServer:ns,ntTopic:nt,ntToken:$('nToken').value,ntPush:$('nPush').checked,beep:$('cBeep').checked,batWarn:$('cBatWarn').checked,
+  ntOn:false,beep:$('cBeep').checked,batWarn:$('cBatWarn').checked,
   monthFee:parseWon($('fMonth').value),timeRate:parseWon($('fTime').value),timeUnit:Number($('fUnit').value)||10,cpOn:$('cpOn').checked,cpDays:Math.max(2,parseWon($('cpDays').value)||6)};
- if((cfg.batWarn||cfg.ntPush)&&window.Notification&&Notification.permission==='default')try{Notification.requestPermission()}catch{}
+ if(cfg.batWarn&&window.Notification&&Notification.permission==='default')try{Notification.requestPermission()}catch{}
  try{localStorage.setItem(CFG_KEY,JSON.stringify(cfg))}catch{}
  $('dlgConn').close();
  try{const a=loadStores(),x=a.find(y=>y.site===SITE);if(x){x.ntTopic=cfg.ntTopic||'';x.ntOn=!!cfg.ntOn;x.name=$('wName').value.trim()||MC.name||SITE;if(String(cfg.pass||'').trim())x.pass=cfg.pass;saveStores(a)}}catch{}
@@ -1932,7 +1920,6 @@ $('fmConn').onsubmit=e=>{
   }
   toast('매장 코드를 바꿨습니다. 그 매장 설정으로 다시 엽니다…');setTimeout(()=>location.reload(),600);return}   // 매장마다 설정·장부를 따로 씀
  if(prev.broker!==cfg.broker||prev.site!==cfg.site||prev.pass!==cfg.pass||!client)connect();
- if(prev.ntOn!==cfg.ntOn||prev.ntServer!==cfg.ntServer||prev.ntTopic!==cfg.ntTopic||prev.ntToken!==cfg.ntToken)NT.start();
  const nm={webOn:$('wOn').checked,name:$('wName').value.trim()||SITE,addr:$('wAddr').value.trim(),tier:$('wTier').value,info:$('wInfo').value.trim(),
   geo:{on:$('wGeo').checked,lat:$('wLat').value.trim(),lng:$('wLng').value.trim(),r:Math.max(30,parseWon($('wR').value)||1000)},door:{on:$('wDoor').checked,secret:$('wSecret').value.trim()}};
  {const cut=Number($('wCut').value);if((MC.dayCut??6)!==cut){MC.dayCut=cut;pubMC()}}
@@ -2261,12 +2248,11 @@ $('stInstall').onclick=async()=>{
  alert(/iPhone|iPad/i.test(navigator.userAgent)?'홈 화면에 바로가기\n\n① 사파리 아래쪽 [공유](□↑) 버튼\n② [홈 화면에 추가]':'홈 화면에 바로가기\n\n① 크롬 오른쪽 위 [⋮] 메뉴\n② [홈 화면에 추가] 또는 [앱 설치]');
 };
 $('btnStore').onclick=()=>{if(!confirm('지금 매장('+(MC.name||SITE)+')에서 나가 시작 화면으로 갈까요?\n\n다른 매장으로 접속하거나 새 매장을 등록할 수 있습니다.'))return;localStorage.setItem(SESSION_KEY,'');location.reload()};   // 빈 값 = 로그아웃 (지우면 예전 폰 자동 로그인으로 착각)
-/* 설치 링크(선택): 인식기·현황판은 매장 코드·비밀번호·알림 토픽이 들어 있는 링크 */
+/* 설치 링크(선택): 인식기·현황판은 매장 코드·비밀번호가 들어 있는 링크 */
 function setupLinks(){
  const dir=location.href.split(/[?#]/)[0].replace(/[^/]*$/,'');
  const q=new URLSearchParams({s:SITE,p:String(cfg.pass||'').trim(),n:MC.name||SITE});
  if(cfg.broker&&cfg.broker!==DEF_BROKER)q.set('b',cfg.broker);
- if(cfg.ntTopic)q.set('t',cfg.ntTopic.trim());if(cfg.ntServer&&cfg.ntServer!=='https://ntfy.sh')q.set('sv',cfg.ntServer);
  const h='#q24setup='+q.toString();
  return{tablet:dir+'checkin.html'+h,board:dir+'board.html'+h,member:memberUrl()};
 }
@@ -2295,7 +2281,7 @@ $('cSetupQr').onclick=()=>{if(!base){toast('매장에 연결된 뒤 열 수 있�
 if(loggedIn())restoreSnap();   // 마지막 화면을 먼저 보여 줌
 evaluateCoupons();render();
 if(loggedIn()){connect();if(localStorage.getItem('q24AdminShowSetup')===SITE){localStorage.removeItem('q24AdminShowSetup');setTimeout(()=>{toast('새 매장을 만들었습니다! 인식기·현황판에 매장 코드·비밀번호를 넣어 주세요.',6000);openSetup()},1500)}}else showStart();
-if(loggedIn())NT.start();tickLive();
+tickLive();setTimeout(opSync,4000);
 /* 자동 업데이트: GitHub에 올린 관리자 파일 버전이 바뀌면 (창이 열려 있지 않을 때) 새로 불러오기 */
 (()=>{let pv=null;
  async function check(){try{const u=new URL(location.href);u.hash='';u.search='';u.searchParams.set('chk',Date.now().toString(36));const r=await fetch(u.href,{cache:'no-store'});if(!r.ok)return;const m=(await r.text()).match(/const ADMIN_VERSION='([^']+)'/);if(m&&m[1]!==ADMIN_VERSION)pv=m[1]}catch{}}
@@ -2304,7 +2290,7 @@ if(loggedIn())NT.start();tickLive();
 })();
 
 /* 홈 화면 앱(큐24 업주) 설치용 */
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('owner-sw.js',{scope:'./owner.html'}).catch(()=>{});
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('owner-sw.js?api='+encodeURIComponent(OP_API),{scope:'./owner'}).catch(()=>{});
 </script>
 <script>
 'use strict';
