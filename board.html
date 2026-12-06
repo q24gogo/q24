@@ -429,7 +429,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:14px 0 0;padding
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const BOARD_VERSION='2.28',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const BOARD_VERSION='2.29',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const DEF_TICKER='Q24 당구장에 오신 것을 환영합니다.',OLD_TICKERS=['가브리엘 당구장에 오신 것을 환영합니다. 본 당구장은 정액제 당구장으로 4시간에 1만원, 그 이상은 1만 5천원입니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.','가브리엘 당구장에 오신 것을 환영합니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.'];
 /* 기본 배치 (매장 그림 기준, 배치 영역의 % 좌표) */
@@ -612,12 +612,14 @@ function toTable(no,ids,gid){
  const go=()=>{const cur=A.tables[no]?.players.filter(x=>!ids.includes(x))||[];
   if(cur.length+ids.length>cfg.maxPer){toast(no+'번 테이블은 최대 '+cfg.maxPer+'명입니다.');return false}
   const type=gid?(A.groups.find(g=>g.id===gid)?.type||typeOf(ids[0])):(A.tables[no]?.type||typeOf(ids[0]));
+  const fresh=ids.filter(id=>tableOf(id)==null);   // 휴식방·대기방에서 온 손님 → '내 차례' 알림
   ids.forEach(detach);
   const tt=A.tables[no]||{players:[],since:Date.now()};if(tt.players.length<=1)tt.since=Date.now();tt.type=tt.players.length===1?(tt.type||type):type;tt.players.push(...ids);delete tt.practice;A.tables[no]=tt;
-  saveAssign();toast('🎱 '+names(ids)+' 님 → '+no+'번 테이블');render();return true};
+  saveAssign();toast('🎱 '+names(ids)+' 님 → '+no+'번 테이블');render();if(fresh.length)turnPush(no,fresh);return true};
  if(!busy)return go();
  toast(no+'번 테이블은 '+(t.players.length)+'명이 경기 중입니다. 빈 테이블이나 1명 있는 테이블로 가세요.',4000);return false;
 }
+function turnPush(no,ids){try{if(!HQ.state().cloud)return;HQ.req('pushSend',{kind:'turn',members:ids,title:'🎱 '+no+'번 테이블로 오세요',body:(()=>{const nm=names(ids);return (nm&&!nm.includes('?')?nm+' 님 · ':'')+no+'번 테이블이 배정되었습니다. 테이블로 와 주세요.'})(),url:'member.html'},10000).catch(()=>{})}catch{}}
 function tnMap(){return{names:{},at:0}}
 const tNameOf=no=>'';
 const tLabel=no=>no+'번';

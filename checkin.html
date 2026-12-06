@@ -810,7 +810,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.42',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.43',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2376,7 +2376,7 @@ const MemberGate=(()=>{
  }
  function me(u){
   const m=members.find(x=>x.id===u.memberId);if(!m)return null;const H=handiOf(m),v=visits.open[m.id],mo=monthlyOf(m.id);
-  return{uid:u.uid,code:m.hq||'',storeNo:(()=>{try{return HQ.configured()?HQ.config().store:''}catch{return ''}})(),name:dn(m),nick:dn(m),phone:m.phone||'',test:!!u.test,defPw:!!u.defPw,disp:dispOf(m.id),game:m.game||'',h3:H.h3??'',h4:H.h4??'',monthly:mo?{end:mo.end||'',bal:monBalOf(m.id)}:null,msgs:msgsOf(m.id),prepaid:balanceOf(m.id),coupons:couponsOf(m.id),
+  return{uid:u.uid,mid:m.id,code:m.hq||'',storeNo:(()=>{try{return HQ.configured()?HQ.config().store:''}catch{return ''}})(),name:dn(m),nick:dn(m),phone:m.phone||'',test:!!u.test,defPw:!!u.defPw,disp:dispOf(m.id),game:m.game||'',h3:H.h3??'',h4:H.h4??'',monthly:mo?{end:mo.end||'',bal:monBalOf(m.id)}:null,msgs:msgsOf(m.id),prepaid:balanceOf(m.id),coupons:couponsOf(m.id),
    attend:attendOf(m.id),visit:v?{inAt:v.inAt,rest:!!v.rest,restAt:v.restAt||0,outReq:v.outReq||0}:null,where:whereOf(m.id),team:board?.eff?.[m.id]||board?.types?.[m.id]||'p',push:u.topic||'',
    avg:null,win:null,since:m.createdAt||0};   // 에버리지·승률: 점수판 연동 후 채움
  }

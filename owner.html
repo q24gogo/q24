@@ -708,7 +708,7 @@ a.autoLink{color:#1f6fe0;text-decoration:underline;word-break:break-all;font-wei
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const ADMIN_VERSION='2.44';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const ADMIN_VERSION='2.45';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -1995,7 +1995,7 @@ $('fmPoll').onsubmit=e=>{e.preventDefault();const title=$('plTitle').value.trim(
  if(mode!=='min'&&!until)return toast('투표 종료일을 넣어 주세요.');if(mode!=='min'&&until<today())return toast('종료일이 이미 지났습니다.');if(mode!=='date'&&!(min>0))return toast('최소 투표 인원을 넣어 주세요.');
  MC.polls=MC.polls||{};for(const [k,x] of Object.entries(MC.polls))if(x.deleted&&Date.now()-(x.updatedAt||0)>30*864e5)delete MC.polls[k];
  const id='PL'+Date.now().toString(36);MC.polls[id]={id,title,desc:$('plDesc').value.trim(),opts,multi:$('plMulti').checked,mode,until:mode==='min'?'':until,min:mode==='date'?0:min,at:Date.now(),by:cfg.by||'관리자'};
- pubMC();logs.unshift({at:Date.now(),text:'의견수렴 올림',who:title});$('fmPoll').reset();$('plMode').onchange();renderPolls();toast('투표를 올렸습니다. 회원 웹 홈에 보입니다.')};
+ pubMC();logs.unshift({at:Date.now(),text:'의견수렴 올림',who:title});$('fmPoll').reset();$('plMode').onchange();renderPolls();toast('투표를 올렸습니다. 회원 웹 홈에 보입니다.');cloudNotify('poll','🗳 '+title,'회원 웹 홈에서 투표해 주세요').then(n=>{if(n>0)toast('📲 알림을 켠 회원 '+n+'명에게 보냈습니다.')})};
 /* 건의사항 */
 function sgState(x){if(x.done)return['완료','mut'];const l=x.msgs[x.msgs.length-1];if(l.f==='m')return['답변 필요','bad'];return l.read?['답변함 · 읽음','ok']:['답변함 · 안 읽음','warn']}
 function renderSugg(){
@@ -2008,7 +2008,7 @@ function renderSugg(){
   const send=el('button',{type:'button',className:'primary',textContent:'검토 후 보내기',onclick:async()=>{const t=ta.value.trim();if(!t)return toast('답변 내용을 적어 주세요.');
    if(!confirm('['+NNid(x.memberId,x.nick)+' 님에게 보낼 답변]\n\n'+t+'\n\n이대로 보낼까요? 회원 웹에서 볼 수 있고, 알림을 켠 회원에게는 알림이 갑니다.'))return;
    send.disabled=true;const cid=await sendCmd({type:'suggReply',id:x.id,text:t});send.disabled=false;if(!cid)return;
-   x.msgs.push({f:'o',t,at:Date.now(),by:cfg.by||'관리자',pend:1});ta.value='';saveCm();renderSugg();logs.unshift({at:Date.now(),text:'건의 답변',who:NNid(x.memberId,x.nick)});toast('보냈습니다.')}});
+   x.msgs.push({f:'o',t,at:Date.now(),by:cfg.by||'관리자',pend:1});ta.value='';saveCm();renderSugg();cloudNotify('sugg','✉️ 건의에 답변이 왔습니다',t,{members:[x.memberId]});logs.unshift({at:Date.now(),text:'건의 답변',who:NNid(x.memberId,x.nick)});toast('보냈습니다.')}});
   box.append(el('div',{className:'sgc'},el('h4',{},el('span',{textContent:NNid(x.memberId,x.nick)}),el('span',{className:'tagS '+cls,textContent:st}),el('small',{className:'hint',textContent:md(ymd(x.at))+' '+hhmm(x.at)})),
    el('div',{className:'thr'},...x.msgs.map(g=>el('div',{className:g.f},...linkify(g.t),el('small',{textContent:(g.f==='o'?'매장 · ':'')+md(ymd(g.at))+' '+hhmm(g.at)+(g.f==='o'?(g.pend?' · 보내는 중':g.read?' · 읽음':' · 안 읽음'):'')})))),
    x.done?null:ta,el('div',{className:'toolbar',style:'margin:6px 0 0'},x.done?null:send,
@@ -2042,12 +2042,16 @@ $('fcNew').onsubmit=async e=>{e.preventDefault();const name=$('fnName').value.tr
  setTimeout(()=>{if(fcWait[cid]){delete fcWait[cid];$('fnGo').disabled=false;$('fnMsg').textContent='인식기 응답이 없습니다 (연결·버전 확인)';toast('인식기 응답이 없습니다. 인식기 연결을 확인해 주세요.',5000)}},20000)};
 $('btnNotice').onclick=()=>{ntClear();$('dlgNotice').showModal();cmTab(SUGG.some(sgNeed)?'sugg':CMTAB)};
 $('ntReset').onclick=ntClear;
-$('fmNotice').onsubmit=e=>{e.preventDefault();const title=$('ntTitle').value.trim();if(!title)return;
+/* 📲 클라우드 알림: 알림을 켠 회원 폰으로 (40명씩 나눠 보냄) */
+async function cloudNotify(kind,title,body,extra){try{if(!HQ.state().cloud)return -1;let r=await HQ.req('pushSend',{kind,title,body:String(body||'').slice(0,200),url:'member.html',...(extra||{})},15000);
+ if(!r||!r.ok)return -1;let total=r.sent||0,n=0;while(r&&r.ok&&r.next&&n++<60){r=await HQ.req('pushMore',{msg:r.msg,after:r.next},15000);total+=(r&&r.sent)||0}return total}catch{return -1}}
+$('fmNotice').onsubmit=e=>{e.preventDefault();const title=$('ntTitle').value.trim();if(!title)return;const wantPush=!ntEdit&&$('ntPush').checked;
  const base0={kind:$('ntKind').value,title,body:$('ntBody').value.trim(),until:$('ntUntil').value||'',pin:$('ntPin').checked};
  MC.notices=MC.notices||[];
  if(ntEdit){const n=MC.notices.find(x=>x.id===ntEdit);if(n)Object.assign(n,base0,{edited:Date.now()})}
  else MC.notices.unshift({id:'N'+Date.now().toString(36)+(($('ntPush').checked)?'':'q'),at:Date.now(),...base0});
- MC.notices=MC.notices.slice(0,40);pubMC();ntClear();renderNotices();toast('회원 웹에 올렸습니다.')};
+ MC.notices=MC.notices.slice(0,40);pubMC();ntClear();renderNotices();toast('회원 웹에 올렸습니다.');
+ if(wantPush)cloudNotify(base0.kind==='event'?'event':'notice',(base0.kind==='event'?'🎉 ':'📢 ')+title,base0.body||'회원 웹에서 확인하세요').then(n=>{if(n>0)toast('📲 알림을 켠 회원 '+n+'명에게 보냈습니다.')})};
 /* ===== 전체 백업 (v2) · 앞으로 코드 체계가 바뀌어도 이 파일을 읽어서 옮김 =====
  type 'q24-admin-backup' · v 2 · store{code,name,num} · ledger(장부 전체) · hist(이용 기록) · roster(회원 명단, 인식기 기준 사본) · mcfg(회원 웹 설정·공지) · tariff(요금표) · settings(비밀번호 제외) · owner · counts */
 const BK_LAST_KEY='q24AdminLastBk@'+SITE;
