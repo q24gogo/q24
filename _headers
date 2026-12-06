@@ -1,2 +1,5 @@
 /*
-  Access-Control-Allow-Origin: *
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
