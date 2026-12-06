@@ -708,7 +708,7 @@ a.autoLink{color:#1f6fe0;text-decoration:underline;word-break:break-all;font-wei
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const ADMIN_VERSION='2.43';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const ADMIN_VERSION='2.44';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -2437,10 +2437,11 @@ const HQ=(()=>{
   try{localStorage.removeItem(MV_PEND)}catch{}moveOverlay('✅ 이사 완료 · 다시 엽니다');return{ok:true,msg:'새 주소로 이사 완료 ('+location.host+')',reload:true}}
  function moveOverlay(t,retry){let d=document.getElementById('q24MoveOv');if(t===false){d?.remove();return}
   if(!d){d=document.createElement('div');d.id='q24MoveOv';d.style.cssText='position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.92);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font:700 22px/1.5 system-ui,sans-serif;text-align:center;padding:24px';(document.body||document.documentElement).appendChild(d)}
-  d.replaceChildren(Object.assign(document.createElement('div'),{textContent:'🚚 '+t}));if(retry){const b=document.createElement('button');b.textContent='다시 시도';b.style.cssText='font:700 18px system-ui;padding:10px 22px;border-radius:12px;border:0';b.onclick=()=>{movePull(true)};d.appendChild(b)}}
+  d.replaceChildren(Object.assign(document.createElement('div'),{textContent:'🚚 '+t}));if(retry){const b=document.createElement('button');b.textContent='다시 시도';b.style.cssText='font:700 18px system-ui;padding:10px 22px;border-radius:12px;border:0';b.onclick=()=>{movePull(true)};d.appendChild(b)}if(!/^✅/.test(t)){const c=document.createElement('button');c.textContent='이사 취소 · 이 주소에서 새로 설정';c.style.cssText='font:600 15px system-ui;padding:8px 18px;border-radius:10px;border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;margin-top:6px';c.onclick=()=>{if(!confirm('이사를 취소하고 이 주소에서 새로 설정할까요?\n(옛 주소의 자료는 그대로 남아 있습니다)'))return;try{localStorage.removeItem(MV_PEND)}catch{}clearTimeout(movePull.t);moveOverlay(false);location.reload()};d.appendChild(c)}}
  async function movePull(force){let p=null;try{p=JSON.parse(ls.get(MV_PEND)||'null')}catch{}if(!p)return;
   if(Date.now()-p.at>6*3600000){try{localStorage.removeItem(MV_PEND)}catch{}moveOverlay(false);return}
   moveOverlay('새 주소로 옮기는 중입니다 · 본사에서 자료를 받고 있습니다 (1~3분)\n화면을 끄지 마세요');
+  clearTimeout(movePull.t);movePull.t=setTimeout(()=>{if(ls.get(MV_PEND))moveOverlay('2분이 지나도 본사에서 자료가 오지 않았습니다.\n본사 PC가 켜져 있으면 [다시 시도], 아니면 [이사 취소]를 누르세요',true)},120000);
   const r=await req('moveFetch',{token:p.t},20000,true);if(!r.ok)moveOverlay('자료를 받지 못했습니다: '+(r.msg||r.code)+'\n본사 PC가 켜져 있는지 확인해 주세요',true)}
  function moveBoot(){   // init 맨 앞: 새 주소로 막 넘어왔으면 본사 접속 정보를 먼저 저장 · 옛 주소면 새 주소로 넘김
   try{const m=/[#&]q24move=([^&]+)/.exec(location.hash);if(m){const p=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));if(p.hq)ls.set(KEY,JSON.stringify(p.hq));ls.set(MV_PEND,JSON.stringify({t:p.t,at:Date.now()}));history.replaceState(null,'',location.pathname+location.search)}}catch{}
