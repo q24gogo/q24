@@ -810,7 +810,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.40',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.41',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2648,10 +2648,10 @@ const HQ=(()=>{
  const linkReady=()=>!!(cfg.on&&cfg.code&&cfg.pass);
  const configured=()=>linkReady()&&/^Q24-\d{4}$/.test(cfg.store);
  const devName=()=>cfg.dev||(cfg.store?cfg.store+'-'+opt.label+'-'+opt.hwid():opt.label+'-'+opt.hwid());
- function state(){const fresh=hqAt&&Date.now()-hqAt<5*60000;return{configured:configured(),on:cfg.on,online,cloud:!!apiUrl(),hq:apiUrl()?'on':hqOn===null?'unknown':hqOn&&fresh?'on':hqOn===false?'off':'unknown',hqVer,store:cfg.store,dev:cfg.dev,devName:devName(),code:cfg.code}}
+ function state(){const fresh=hqAt&&Date.now()-hqAt<5*60000;return{configured:configured(),on:cfg.on,online:online||apiLive(),mq:online,api:apiUrl()?apiOk:null,cloud:!!apiUrl(),hq:apiUrl()?'on':hqOn===null?'unknown':hqOn&&fresh?'on':hqOn===false?'off':'unknown',hqVer,store:cfg.store,dev:cfg.dev,devName:devName(),code:cfg.code}}
  function emit(){try{opt.onState?.(state())}catch{}}
  /* ---- 연결 ---- */
- function stop(){gen++;clearInterval(hb);hb=0;online=false;hqOn=null;hqAt=0;if(client){try{client.end(true)}catch{}client=null}for(const k in wait){clearTimeout(wait[k].t);wait[k].ok({ok:false,code:'offline',msg:'본사 연결이 끊겼습니다'});delete wait[k]}emit()}
+ function stop(){gen++;clearInterval(hb);hb=0;clearInterval(apiT);apiT=0;online=false;hqOn=null;hqAt=0;if(client){try{client.end(true)}catch{}client=null}for(const k in wait){clearTimeout(wait[k].t);wait[k].ok({ok:false,code:'offline',msg:'본사 연결이 끊겼습니다'});delete wait[k]}emit()}
  async function start(){
   stop();const my=gen;if(!linkReady()){emit();return}
   if(!window.crypto?.subtle){pushErr('HTTPS가 아니어서 본사 연결 불가');emit();return}
@@ -2665,7 +2665,7 @@ const HQ=(()=>{
   c.on('reconnect',()=>{if(my===gen){online=false;emit()}});c.on('offline',()=>{if(my===gen){online=false;emit()}});
   c.on('error',e=>{if(my===gen)pushErr('본사 연결 오류: '+(e?.message||e))});
   c.on('message',(t,p)=>{if(my===gen)onMsg(t,typeof p==='string'?p:dec.decode(p)).catch(e=>pushErr('본사 메시지 처리: '+e.message))});
-  hb=setInterval(()=>{if(online)beat()},60000);
+  hb=setInterval(()=>{if(online)beat()},60000);clearInterval(apiT);apiT=setInterval(apiHealth,5*60000);setTimeout(apiHealth,2500);
  }
  async function onMsg(t,s){
   if(t===base+'/status'){try{const o=JSON.parse(s);hqOn=!!o.on;hqAt=o.at||Date.now();hqVer=o.ver||''}catch{}emit();return}
@@ -2682,6 +2682,14 @@ const HQ=(()=>{
  /* --- 클라우드 서버 (본사가 [클라우드로 운영] 하면 암호화해서 주소를 알려 줌) --- */
  const API_K='q24HqApi';const apiUrl=()=>{const u=ls.get(API_K)||'';return /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?)[^\s]*$/.test(u)?u.replace(/\/+$/,''):''};
  const API_DEF=ls.get('q24HqApiDef')||'https://api.q24.co.kr';   // 본사가 알려 주지 못했을 때 (본사 창이 꺼진 뒤 처음 켠 기기) 스스로 확인할 기본 주소
+ /* 클라우드 상태: 성공하면 바로 '연결됨', 2번 연속 실패해야 '응답 없음' (잠깐 끊기는 것은 표시하지 않음) */
+ var apiOk=null,apiFail=0,apiT=0,apiBusy=false;
+ function apiLive(){return !!apiUrl()&&apiOk!==false}
+ function apiMark(ok){if(ok){apiFail=0;if(apiOk!==true){apiOk=true;emit()}}else if(++apiFail>=2&&apiOk!==false){apiOk=false;emit()}}
+ async function apiHealth(){if(apiBusy||!apiUrl()||!configured())return;apiBusy=true;try{let r=await apiReq('ping',{},10000);if(!r){await new Promise(z=>setTimeout(z,3000));r=await apiReq('ping',{},10000)}apiMark(!!(r&&r.ok))}finally{apiBusy=false}}
+ /* 화면이 다시 보이거나 인터넷이 돌아오면: 클라우드 확인 + 중계(MQTT) 즉시 다시 연결 */
+ function wake(){if(!linkReady())return;try{if(client&&!client.connected&&!client.reconnecting)client.reconnect()}catch{}apiHealth()}
+ try{document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')wake()});addEventListener('online',wake);addEventListener('pageshow',e=>{if(e.persisted)wake()})}catch{}
  async function apiProbe(){if(apiUrl()||!configured())return;const r=await apiReq('ping',{},8000,API_DEF);if(r&&r.ok&&r.cloud){ls.set(API_K,API_DEF);emit()}}
  async function apiReq(op,params,ms,url){const u=url||apiUrl();if(!u)return null;
   try{const key=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('q24dev:'+cfg.code+':'+cfg.pass)))].map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -2692,7 +2700,7 @@ const HQ=(()=>{
    const r=await fetch(u+'/api/dev',{method:'POST',headers:{'content-type':'application/json','x-q24-sig':sig},body,signal:ac.signal,cache:'no-store'});clearTimeout(t);
    const j=await r.json();if(j&&j.code==='not_cloud')return null;return j}catch{return null}}
  async function req(op,params={},ms=12000,noStore=false){
-  if((noStore?linkReady():configured())&&op!=='moveFetch'){if(!apiUrl())await apiProbe();if(apiUrl()){let r=await apiReq(op,params,ms);if(!r){await new Promise(z=>setTimeout(z,1500));r=await apiReq(op,params,ms)}if(r)return r;
+  if((noStore?linkReady():configured())&&op!=='moveFetch'){if(!apiUrl())await apiProbe();if(apiUrl()){let r=await apiReq(op,params,ms);if(!r){await new Promise(z=>setTimeout(z,1500));r=await apiReq(op,params,ms)}apiMark(!!r);if(r)return r;
    const m=await reqMqtt(op,params,ms,noStore);if(m.ok||!['hq_off','timeout','offline'].includes(m.code))return m;return{ok:false,code:'net',msg:'클라우드 서버에 연결하지 못했습니다 (인터넷이 불안정함 · 잠시 후 다시)'}}}
   return reqMqtt(op,params,ms,noStore)}
  async function reqMqtt(op,params={},ms=12000,noStore=false){
