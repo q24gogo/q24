@@ -418,6 +418,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
    </div>
    <div class="row" style="margin-top:10px"><button id="rmSave" class="primary" type="button">저장하고 연결</button><button id="rmSync" type="button">지금 다시 보내기</button><span id="rmStatus" class="hint">원격 관리 꺼짐</span></div>
    <div class="row" style="margin-top:10px;align-items:center;flex-wrap:wrap"><b style="margin-right:6px">☁ 클라우드 보관</b><span id="cmStatus" class="hint">확인 중…</span></div>
+   <p class="hint" id="mwCloud" style="margin:4px 0 0"></p>
    <div class="row" style="margin-top:6px"><button id="cmNow" type="button">지금 보관하기</button><button id="cmRestore" type="button">클라우드에서 회원 되살리기 (얼굴 제외)</button></div>
    <p class="hint" style="margin:4px 0 0">태블릿을 바꿨거나 회원 자료가 사라졌을 때만 쓰세요. 이 기기에 없는 회원·입실 기록만 더하고, 있는 것은 바꾸지 않습니다. 얼굴은 클라우드에 없어 [얼굴 추가 등록] 또는 백업 파일로 넣어야 하며, 그 전까지는 휴대폰 번호로 입장합니다.</p>
    <p class="hint" id="mwStatus" style="margin:6px 0 0">회원 웹: 원격 연결 후 표시</p>
@@ -756,7 +757,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.48',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.49',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2227,7 +2228,7 @@ const MemberGate=(()=>{
  const siteNow=()=>String(Remote.config().site||'').trim();
  let mcfg=(()=>{try{const o=JSON.parse(store.get(MC_K))||null;return o&&o._site===siteNow()?o:null}catch{return null}})();   // 다른 매장 코드로 쓰던 설정은 버림
  let acc=(()=>{try{return JSON.parse(store.get(ACC_K))||{}}catch{return {}}})();acc.users=acc.users||{};acc.tokens=acc.tokens||{};
- const saveAcc=()=>store.set(ACC_K,JSON.stringify(acc));
+ const saveAcc=()=>{store.set(ACC_K,JSON.stringify(acc));try{window.MW?.soon()}catch{}};
  const seen=new Map();   // 같은 요청 다시 보내기 막기
  const R=()=>Remote.raw();
  const webOn=()=>mcfg?.webOn!==false;   // 관리자 웹에서 끄지 않으면 켜짐
@@ -2388,7 +2389,22 @@ const MemberGate=(()=>{
   const {base}=R();if(!base)return;
   if(!webOn()){pubRaw(base+'/m/pub','',true);return}
   pubRaw(base+'/m/pub',await signed({type:'mpub',v:1,store:storeInfo(),notices:activeNotices(),board:summary(),at:Date.now()}),true);
+  try{window.MW?.soon()}catch{}
  },1200)}
+ /* 4단계: 인식기가 꺼져도 회원 웹이 보이게 → 계정마다 요약(내 정보·홈) + 공개 정보를 클라우드에 (비밀번호·증표는 지문만) */
+ const fpC=new Map();const fp=async t=>{if(!fpC.has(t)){if(fpC.size>3000)fpC.clear();fpC.set(t,await sha256hex(String(t)))}return fpC.get(t)};
+ async function mwSnap(){
+  const out={};if(!webOn())return out;
+  const now=Date.now(),toks={},byId=new Map(members.map(m=>[m.id,m]));
+  for(const [t,x] of Object.entries(acc.tokens))if(now-(x.last||0)<=180*864e5)(toks[x.uid]=toks[x.uid]||[]).push(t);
+  for(const u of Object.values(acc.users)){
+   if(u.test||!u.uid)continue;const m=byId.get(u.memberId);if(!m)continue;const r=me(u);if(!r)continue;
+   let home=homeOf(m);if(JSON.stringify(home).length>30000)home={polls:home.polls,sugg:[],chat:home.chat};
+   if(JSON.stringify(r).length>25000)r.msgs=(r.msgs||[]).slice(-20);
+   out['u:'+String(u.uid).toLowerCase()]={ph:await fp(u.hash),salt:u.salt,toks:await Promise.all((toks[u.uid]||[]).slice(0,5).map(fp)),me:r,home};
+  }
+  const b=summary();delete b.at;out.pub={store:storeInfo(),notices:activeNotices(),board:b};
+  return out}
  /* ----- 새 공지 → 공지 알림(ntfy 공용 토픽) ----- */
  function noticePush(){
   let s=null;try{s=JSON.parse(store.get(SEEN_K))}catch{}
@@ -2630,7 +2646,7 @@ const MemberGate=(()=>{
    if(!LMAPS.includes(m))continue;const o=ledger[m]||(ledger[m]={}),y=o[id];if(!y||(x.updatedAt||0)>(y.updatedAt||0)){o[id]=x;ch=true}}
   if(ch){clearTimeout(ledgerT);ledgerT=setTimeout(()=>{try{pushPending()}catch(e){console.warn('push',e)}schedulePub()},500)}
   return ch}
- return window.MG={onConnect,onMsg,onClosed,uidOf,reset,schedulePub,count,suggCmd,pwReset,ledgerCloud,hasLedger:()=>!!ledger,_ledger:()=>ledger,_handle:handle,_votes:()=>votes,_suggs:()=>suggs};
+ return window.MG={mwSnap,onConnect,onMsg,onClosed,uidOf,reset,schedulePub,count,suggCmd,pwReset,ledgerCloud,hasLedger:()=>!!ledger,_ledger:()=>ledger,_handle:handle,_votes:()=>votes,_suggs:()=>suggs};
 })();
 
 /* ===== ☁ 클라우드 보관 (3-A · 본사 클라우드 서버 v2.4 이상 · 본사 연결이 켜진 인식기만) =====
@@ -2709,7 +2725,37 @@ const CM=window.CM=(()=>{
  for(const f of ['pushState','pushMembers']){const o=Remote[f];Remote[f]=(...a)=>{const r=o(...a);soon(3000);return r}}
  setInterval(()=>sync('timer'),5*60000);setInterval(()=>{if(!S.at||err)sync('retry')},45000);
  setTimeout(()=>{reapply();sync('start')},8000);
- return{sync,soon,reapply,restore,ui,state:()=>({ready:ready(),err,at:S.at,mem:Object.keys(S.mem||{}).length,vis:Object.keys(S.vis||{}).length,ledger:Object.keys(LC.recs||{}).length})};
+ return{ready,sync,soon,reapply,restore,ui,state:()=>({ready:ready(),err,at:S.at,mem:Object.keys(S.mem||{}).length,vis:Object.keys(S.vis||{}).length,ledger:Object.keys(LC.recs||{}).length})};
+})();
+
+/* ===== 📱 회원 웹 요약 보관 (4단계 · 본사 클라우드 서버 v2.5 이상) =====
+ · 인식기가 꺼져 있어도 회원 웹에서 내 정보·홈·구장 현황을 '보기'로 볼 수 있게 계정마다 요약을 올려 둠
+ · 바뀐 계정만 올림 (지문 비교) · 계정이 없어지면 클라우드에서도 지움 · 회원 웹이 꺼져 있으면 모두 지움
+ · 이 요약은 본사 클라우드가 읽을 수 있음 (사장님 선택: '회원별 요약만 클라우드가 읽게') · 얼굴·사진·비밀번호 원문은 올리지 않음 */
+const MW=window.MW=(()=>{
+ const K='q24MwSent';
+ let S=(()=>{try{return JSON.parse(store.get(K))||{}}catch{return {}}})();S.h=S.h||{};
+ const save=()=>{try{store.set(K,JSON.stringify(S))}catch{}};
+ let busy=false,again=false,t=0,err='',off=0,checked='';
+ const hsh=str=>{let h=2166136261>>>0;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h.toString(36)+':'+str.length.toString(36)};
+ const api=async(op,p,ms)=>{const r=await HQ.api(op,p,ms);if(!r)throw Error('클라우드 응답 없음');if(!r.ok){if(r.code==='bad_op'){off=Date.now()+30*60000;throw Error('회원 웹 요약 보관은 본사 클라우드 서버 v2.5부터 됩니다')}throw Error(r.msg||r.code||'클라우드 오류')}return r};
+ async function sync(){
+  if(!window.CM||!CM.ready()||Date.now()<off||!window.MG)return;if(busy){again=true;return}busy=true;
+  try{
+   const st=HQ.state().store;if(S.store!==st){S={store:st,h:{}};save()}
+   if(checked!==st){const r=await api('mwIds',{},15000);for(const id of r.ids||[])if(!(id in S.h))S.h[id]='?';checked=st}   // 클라우드에만 남은 것도 정리
+   const snap=await MG.mwSnap(),now=Date.now(),nh={},items=[];
+   for(const [id,d] of Object.entries(snap)){const h=hsh(JSON.stringify(d));nh[id]=h;if(S.h[id]!==h)items.push({id,d:{...d,at:now}})}
+   for(const id in S.h)if(!(id in nh))items.push({id,del:1});
+   let n=0;for(let i=0;i<items.length;i+=80){await api('mwPut',{items:items.slice(i,i+80)},30000);n+=Math.min(80,items.length-i)}
+   S.h=nh;S.at=now;S.n=Object.keys(nh).filter(k=>k!=='pub').length;S.sent=(S.sent||0)+n;err='';save()}
+  catch(e){err=e.message||String(e);console.warn('mw cloud',e)}
+  finally{busy=false;ui();if(again){again=false;setTimeout(sync,2000)}}}
+ function soon(ms){clearTimeout(t);t=setTimeout(sync,ms||15000)}
+ function ui(){const e=document.getElementById('mwCloud');if(!e)return;
+  e.textContent=!(window.CM&&CM.ready())?'':'📱 회원 웹 요약(인식기 꺼짐 대비): '+(Date.now()<off||err?'⚠ '+err:S.at?'✅ '+hhmm(S.at)+' · 계정 '+(S.n||0)+'명':'준비 중…')}
+ setInterval(sync,3*60000);setInterval(()=>{if(err&&Date.now()>=off)sync()},60000);setTimeout(sync,12000);
+ return{sync,soon,ui,state:()=>({at:S.at,n:S.n,err})};
 })();
 </script>
 <script>
