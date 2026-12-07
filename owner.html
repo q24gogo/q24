@@ -725,7 +725,7 @@ a.autoLink{color:#1f6fe0;text-decoration:underline;word-break:break-all;font-wei
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const ADMIN_VERSION='2.50';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const ADMIN_VERSION='2.51';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -850,7 +850,8 @@ function clApply(m,id,x){
  const y=L[m][id];if(!y||(x.updatedAt||0)>(y.updatedAt||0)){L[m][id]=x;return true}return false}
 async function clPull(){let got=0,skip=0,after=CL.after||0;
  for(let i=0;i<100;i++){const r=await HQ.api('ledgerPull',{after,limit:500},20000);if(!r)throw Error('클라우드 응답 없음');if(!r.ok){if(r.code==='bad_op'){clOff=Date.now()+30*60000;throw Error('본사 클라우드 서버를 v2.4로 올려야 합니다')}throw Error(r.msg||'받기 실패')}
-  for(const x of r.recs||[]){if(x.k&&x.k!==clKid){skip++;continue}let o;try{o=await unseal(x.d)}catch{skip++;continue}if(clApply(x.m,x.id,o))got++}
+  for(const x of r.recs||[]){if(!(MAPS.includes(x.m)||x.m==='attend'||x.m==='meta'))continue;   // 인식기가 올린 회원·입퇴실 기록은 3-B에서
+   if(x.k&&x.k!==clKid){skip++;continue}let o;try{o=await unseal(x.d)}catch{skip++;continue}if(clApply(x.m,x.id,o))got++}
   after=r.next||after;CL.after=after;if(!r.more)break}
  CL.skip=skip;return got}
 async function clPush(){

@@ -417,6 +417,9 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
     <label for="rmPass">비밀번호 · 암호 키 (관리자와 동일)</label><input autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore class="secret" id="rmPass" type="text" placeholder="8자 이상 권장">
    </div>
    <div class="row" style="margin-top:10px"><button id="rmSave" class="primary" type="button">저장하고 연결</button><button id="rmSync" type="button">지금 다시 보내기</button><span id="rmStatus" class="hint">원격 관리 꺼짐</span></div>
+   <div class="row" style="margin-top:10px;align-items:center;flex-wrap:wrap"><b style="margin-right:6px">☁ 클라우드 보관</b><span id="cmStatus" class="hint">확인 중…</span></div>
+   <div class="row" style="margin-top:6px"><button id="cmNow" type="button">지금 보관하기</button><button id="cmRestore" type="button">클라우드에서 회원 되살리기 (얼굴 제외)</button></div>
+   <p class="hint" style="margin:4px 0 0">태블릿을 바꿨거나 회원 자료가 사라졌을 때만 쓰세요. 이 기기에 없는 회원·입실 기록만 더하고, 있는 것은 바꾸지 않습니다. 얼굴은 클라우드에 없어 [얼굴 추가 등록] 또는 백업 파일로 넣어야 하며, 그 전까지는 휴대폰 번호로 입장합니다.</p>
    <p class="hint" id="mwStatus" style="margin:6px 0 0">회원 웹: 원격 연결 후 표시</p>
    <p class="hint">관리자 웹: <b id="rmAdminUrl">owner.html</b> · 같은 <b>브로커 · 매장 코드 · 암호 키</b>를 넣으면 입실 현황을 보고 결제 확인 후 퇴실을 처리할 수 있습니다. 퍼블릭 브로커는 누구나 접속할 수 있으므로 회원 정보는 암호 키로 <b>AES-GCM 암호화</b>해서 보냅니다(얼굴 특징값은 보내지 않음). 암호 키를 비우면 암호화 없이 전송되니 꼭 설정하세요.</p>
   </section>
@@ -753,7 +756,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.46',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.47',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2593,7 +2596,7 @@ const MemberGate=(()=>{
  async function onMsg(sub,text){
   if(sub==='m/req'){queue=queue.then(()=>onReq(text)).catch(()=>{});return}
   if(!text)return;let o;try{o=await Remote._unseal(text)}catch{return}
-  if(sub==='ledger'){ledger=o;try{pushPending()}catch(e){console.warn('push',e)}}
+  if(sub==='ledger'){ledger=o;try{window.CM?.reapply()}catch(e){console.warn('cm',e)}try{pushPending()}catch(e){console.warn('push',e)}}
   else if(sub==='board'){const prev=board;board=o&&o.type==='board'?o:null;try{tableFreed(prev,board)}catch(e){console.warn('tw',e)}schedulePub()}
   else if(sub==='mcfg'&&o?.type==='mcfg'){
    if(o.site&&String(o.site).trim()!==siteNow())return;   // 다른 매장용 설정은 무시
@@ -2615,7 +2618,97 @@ const MemberGate=(()=>{
   u.salt=b64(rnd(16));u.hash=await pwHash(l4,u.salt);u.defPw=true;u.fails=0;u.lock=0;for(const [k,x] of Object.entries(acc.tokens))if(x.uid===u.uid)delete acc.tokens[k];saveAcc();return{ok:true}}
  function mwUi(){const e=document.getElementById('mwStatus');if(!e)return;
   e.textContent=webOn()?'회원 웹: ✅ 켜짐 · 매장 목록 이름 "'+storeInfo().name+'" · 연결 ID '+storeId().slice(0,6).toUpperCase()+' · 이 기기 '+(localStorage.getItem('q24DevId')||'')+' · 가입 '+count()+'명 · '+(mcfg?'관리자 설정 받음':'관리자 설정 없음(기본값)'):'회원 웹: 꺼짐 (관리자 웹 설정에서 켤 수 있음)'}
- return window.MG={onConnect,onMsg,onClosed,uidOf,reset,schedulePub,count,suggCmd,pwReset,_handle:handle,_votes:()=>votes,_suggs:()=>suggs};
+ /* 클라우드 장부 기록 합치기 (업주 웹이 올린 것 · 3-A) · 같은 기록은 나중에 고친 것 · 출석은 합침 · 쿠폰 시작일은 이른 날 */
+ const LMAPS=['monthly','fees','prepaid','coupons','pays','abase','msgs','cpx','nack','vtrash','grp'];
+ let ledgerT=0;
+ function ledgerCloud(list){
+  if(!ledger)ledger={v:1,cpSince:'',attend:{}};let ch=false;
+  for(const [m,id,x] of list){if(!x)continue;
+   if(m==='attend'){const s=ledger.attend||(ledger.attend={}),d=s[id]||(s[id]={});for(const t of (Array.isArray(x.d)?x.d:[]))if(!d[t]){d[t]=1;ch=true}continue}
+   if(m==='meta'){if(id==='cpSince'&&x.v&&(!ledger.cpSince||String(x.v)<String(ledger.cpSince))){ledger.cpSince=String(x.v);ch=true}continue}
+   if(!LMAPS.includes(m))continue;const o=ledger[m]||(ledger[m]={}),y=o[id];if(!y||(x.updatedAt||0)>(y.updatedAt||0)){o[id]=x;ch=true}}
+  if(ch){clearTimeout(ledgerT);ledgerT=setTimeout(()=>{try{pushPending()}catch(e){console.warn('push',e)}schedulePub()},500)}
+  return ch}
+ return window.MG={onConnect,onMsg,onClosed,uidOf,reset,schedulePub,count,suggCmd,pwReset,ledgerCloud,hasLedger:()=>!!ledger,_handle:handle,_votes:()=>votes,_suggs:()=>suggs};
+})();
+
+/* ===== ☁ 클라우드 보관 (3-A · 본사 클라우드 서버 v2.4 이상 · 본사 연결이 켜진 인식기만) =====
+ · 올리기: 회원 정보(얼굴·사진 제외)와 입·퇴실 기록 · 매장 비밀번호 열쇠로 암호화 · 바뀐 것만 (끊기면 다음에 다시)
+   - 회원을 지우면 'mdel'(지움 표시)만 올림 → 클라우드의 회원 정보는 남아 있어 실수로 지워도 되살릴 수 있음
+   - 입실 취소(undo)는 'vdel' · 14일 지나 이 기기에서 정리된 퇴실 기록은 클라우드에 그대로 남김
+ · 받기: 업주 웹이 올린 장부(월회원·선불·쿠폰·결제·출석) → MQTT 장부가 사라져도 회원 혜택 계산이 이어짐
+ · 되살리기: 태블릿을 바꿨거나 자료가 사라졌을 때 클라우드의 회원 정보·입실 중 목록을 받아 옴 (얼굴은 백업 파일·재등록) */
+const CM=window.CM=(()=>{
+ const K='q24CloudMirror',LK='q24CloudLedger',FACE=new Set(['descriptors','photo','template','sfTemplate','sf','pipeline']);
+ const LMAPS=new Set(['monthly','fees','prepaid','coupons','pays','abase','msgs','cpx','nack','vtrash','grp','attend','meta']);
+ let S=(()=>{try{return JSON.parse(store.get(K))||{}}catch{return {}}})();
+ let LC=(()=>{try{return JSON.parse(store.get(LK))||{}}catch{return {}}})();   // 클라우드 장부 사본 {after, recs:{'map|id':[m,id,x]}}
+ LC.recs=LC.recs||{};
+ const save=()=>{try{store.set(K,JSON.stringify(S))}catch{}};
+ let saveLT=0;const saveL=()=>{clearTimeout(saveLT);saveLT=setTimeout(()=>{try{store.set(LK,JSON.stringify(LC))}catch(e){console.warn('cloud ledger save',e)}},2000)};
+ let busy=false,again=false,t=0,err='',off=0,kid='',lastAt=0;
+ const hsh=str=>{let h=2166136261>>>0;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h.toString(36)+':'+str.length.toString(36)};
+ function memRec(m){const o={};for(const [k,v] of Object.entries(m)){if(FACE.has(k))continue;if(typeof v==='string'&&(v.startsWith('data:')||v.length>4000))continue;if((Array.isArray(v)||ArrayBuffer.isView(v))&&v.length>16)continue;o[k]=v}return o}
+ async function kidOf(){const c=Remote.config();const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('q24ledger:'+String(c.site||'').trim()+':'+String(c.pass||'').trim()));return [...new Uint8Array(h)].slice(0,6).map(b=>b.toString(16).padStart(2,'0')).join('')}
+ function ready(){try{const c=Remote.config();if(!c.enabled||!String(c.pass||'').trim()||typeof HQ==='undefined'||!HQ.api)return false;const st=HQ.state();return !!(st.configured&&st.cloud&&st.api!==false&&st.store===String(c.site||'').trim())}catch{return false}}
+ const api=async(op,p,ms)=>{const r=await HQ.api(op,p,ms);if(!r)throw Error('클라우드 응답 없음');if(!r.ok){if(r.code==='bad_op'){off=Date.now()+30*60000;throw Error('본사 클라우드 서버를 v2.4로 올려야 합니다')}throw Error(r.msg||r.code||'클라우드 오류')}return r};
+ async function push(){
+  const now=Date.now(),recs=[];S.mem=S.mem||{};S.vis=S.vis||{};const nm={},nv={};
+  for(const m of members){const r=memRec(m),h=hsh(JSON.stringify(r));nm[m.id]=h;if(S.mem[m.id]!==h)recs.push(['mem',m.id,now,r])}
+  if(!db)return 0;   // 회원 저장소가 아직 안 열림 → 올리지 않음
+  {const dels=Object.keys(S.mem).filter(id=>!(id in nm)),was=Object.keys(S.mem).length;
+   const mass=!members.length||(dels.length>5&&dels.length>was*0.3);   // 한꺼번에 많이 사라짐 = 저장소 문제일 수 있음 → 지움 표시를 올리지 않음 (되살리기로 찾을 수 있게)
+   if(mass&&dels.length)console.warn('cloud mirror: 회원 '+dels.length+'명이 한꺼번에 사라져 지움 표시를 올리지 않음');
+   else for(const id of dels)recs.push(['mdel',id,now,{id,at:now}])}
+  const all=[...Object.values(visits.open).map(v=>[v,'o']),...visits.closed.map(v=>[v,'c'])];
+  for(const [v,st] of all){if(!v.key)continue;const h=st+hsh(JSON.stringify(v));nv[v.key]=h;if(S.vis[v.key]!==h)recs.push(['vis',v.key,now,v])}
+  for(const k in S.vis)if(!(k in nv)&&S.vis[k][0]==='o')recs.push(['vdel',k,now,{key:k,at:now}]);   // 입실 중이던 기록이 사라짐 = 입실 취소 (퇴실 기록이 14일 지나 정리된 것은 그대로 둠)
+  let batch=[],size=0,n=0;
+  const flush=async()=>{if(!batch.length)return;await api('ledgerPush',{recs:batch},30000);n+=batch.length;batch=[];size=0};
+  for(const [m,id,u,x] of recs){const d=await Remote._seal(x);batch.push({m,id:String(id),u,k:kid,d});size+=d.length+60;if(size>350000||batch.length>=600)await flush()}
+  await flush();S.mem=nm;S.vis=nv;return n}
+ async function pull(){let after=LC.after||0,got=[],skip=0;
+  for(let i=0;i<100;i++){const r=await api('ledgerPull',{after,limit:500},20000);
+   for(const x of r.recs||[]){if(!LMAPS.has(x.m))continue;if(x.k&&x.k!==kid){skip++;continue}let o;try{o=await Remote._unseal(x.d)}catch{skip++;continue}LC.recs[x.m+'|'+x.id]=[x.m,x.id,o];got.push([x.m,x.id,o])}
+   after=r.next||after;if(!r.more)break}
+  LC.after=after;LC.skip=skip;if(got.length)saveL();return got}
+ function reapply(){const list=Object.values(LC.recs||{});if(list.length&&window.MG)MG.ledgerCloud(list)}
+ async function sync(why){
+  if(!ready()||Date.now()<off)return;if(busy){again=true;return}busy=true;
+  try{kid=await kidOf();
+   if(S.kid!==kid){S={kid,mem:{},vis:{}};LC={after:0,recs:{}};save();saveL()}   // 처음이거나 매장 비밀번호가 바뀜 → 다 올리고 다 받음
+   const got=await pull();if(got.length&&window.MG)MG.ledgerCloud(got);
+   const n=await push();S.at=Date.now();S.sent=(S.sent||0)+n;err='';save()}
+  catch(e){err=e.message||String(e);console.warn('cloud mirror',e)}
+  finally{busy=false;ui();if(again){again=false;setTimeout(()=>sync('again'),1000)}}}
+ function soon(ms){clearTimeout(t);t=setTimeout(()=>sync('soon'),ms||3000)}
+ /* 되살리기: 클라우드의 회원 정보·입실 기록 중 이 기기에 없는 것만 더함 (있는 것은 바꾸지 않음) */
+ async function restore(){
+  if(!ready())throw Error('본사 연결(클라우드 운영)이 켜져 있어야 합니다');if(!db)throw Error('회원 저장소가 아직 열리지 않았습니다');
+  kid=await kidOf();const M={},D={},V={},VD={};let after=0;
+  for(let i=0;i<400;i++){const r=await api('ledgerPull',{after,limit:1000},30000);
+   for(const x of r.recs||[]){if(!['mem','mdel','vis','vdel'].includes(x.m)||(x.k&&x.k!==kid))continue;let o;try{o=await Remote._unseal(x.d)}catch{continue}
+    if(x.m==='mem')M[x.id]=[x.u,o];else if(x.m==='mdel')D[x.id]=x.u;else if(x.m==='vis')V[x.id]=[x.u,o];else VD[x.id]=x.u}
+   after=r.next||after;if(!r.more)break}
+  const have=new Set(members.map(m=>m.id)),add=[];
+  for(const [id,[u,o]] of Object.entries(M)){if(have.has(id)||(D[id]&&D[id]>=u))continue;add.push({...o,id,descriptors:[],noFace:true,photo:'',restoredAt:Date.now()})}
+  if(add.length)await writeDB(st=>{for(const m of add)st.put(m)});
+  for(const m of add){members.push(m);try{ensureTemplate(m)}catch{}}
+  let vo=0,vc=0;const lim=Date.now()-14*864e5,keys=new Set([...Object.values(visits.open),...visits.closed].map(v=>v.key)),ids=new Set(members.map(m=>m.id));
+  for(const [k,[u,v]] of Object.entries(V)){if(keys.has(k)||(VD[k]&&VD[k]>=u)||!ids.has(v.id))continue;
+   if(!v.outAt){if(!visits.open[v.id]&&Date.now()-(v.inAt||0)<36*3600e3){visits.open[v.id]=v;vo++}}
+   else if(v.outAt>lim){visits.closed.push(v);vc++}}
+  if(vc)visits.closed.sort((a,b)=>a.outAt-b.outAt);
+  saveVisits();renderMembers();renderInCount();Remote.pushMembers();Remote.pushState();
+  return{members:add.length,open:vo,closed:vc,total:Object.keys(M).length}}
+ function ui(){const e=document.getElementById('cmStatus');if(!e)return;
+  e.textContent=!ready()?'본사 연결(클라우드 운영)이 켜지면 회원 정보(얼굴 제외)·입퇴실 기록이 클라우드에 자동 보관됩니다.':Date.now()<off?'⚠ '+err:(err?'⚠ '+err+' · ':'')+(S.at?'✅ 마지막 보관 '+hhmm(S.at)+' · 회원 '+Object.keys(S.mem||{}).length+'명 · 기록 '+Object.keys(S.vis||{}).length+'건':'보관 준비 중…')+(LC.skip?' · 다른 비밀번호 기록 '+LC.skip+'건 건너뜀':'');
+  const b=document.getElementById('cmRestore');if(b)b.disabled=!ready()||busy}
+ /* 회원·입퇴실이 바뀌면 (원격으로 보내는 곳과 같은 때) 곧 올림 */
+ for(const f of ['pushState','pushMembers']){const o=Remote[f];Remote[f]=(...a)=>{const r=o(...a);soon(3000);return r}}
+ setInterval(()=>sync('timer'),5*60000);setInterval(()=>{if(!S.at||err)sync('retry')},45000);
+ setTimeout(()=>{reapply();sync('start')},8000);
+ return{sync,soon,reapply,restore,ui,state:()=>({ready:ready(),err,at:S.at,mem:Object.keys(S.mem||{}).length,vis:Object.keys(S.vis||{}).length,ledger:Object.keys(LC.recs||{}).length})};
 })();
 </script>
 <script>
@@ -2848,7 +2941,7 @@ const HQ=(()=>{
     cb(r.ok?(r.cloud?'✅ 본사(클라우드) 연결 완료 · 본사 PC가 꺼져 있어도 됩니다':'✅ 본사 연결 완료 · 본사 PC 응답 확인 (본사 v'+r.ver+')'):'⚠ 서버에는 연결됐지만 '+(r.msg||r.code),!r.ok);return}
    if(i===12)cb('연결 중… (폰 인터넷이 느리면 30초쯤 걸릴 수 있습니다)',false)}
   cb('⚠ 본사 서버에 연결하지 못했습니다. 인터넷(와이파이·데이터)을 확인한 뒤 다시 [저장하고 연결]을 눌러 주세요.',true)}
- return{init,save,config,state,req,start,stop,beat,configured,linkReady,pushErr,showMsg,devName,verify,ptk,_seal:o=>seal(o),_unseal:s=>unseal(s)};
+ return{init,save,config,state,req,api:(op,p,ms)=>apiReq(op,p||{},ms||15000),start,stop,beat,configured,linkReady,pushErr,showMsg,devName,verify,ptk,_seal:o=>seal(o),_unseal:s=>unseal(s)};
 })();
 
 /* ===== 인식기 ↔ 본사 PC 연결 (v2.13) =====
@@ -2907,6 +3000,9 @@ async function hqDeviceRegister(){
 function hqShowStorePw(){const c=Remote.config();document.getElementById('hqMsg')?.remove();HQ.showMsg('업주 웹 접속 정보 (본사 요청)','매장 코드: '+c.site+'\n비밀번호: ●●●●●●  (아래 [보기]를 누르면 10초 보입니다)\n\n이 창은 1분 뒤 닫힙니다.',60000);
  const box=document.querySelector('#hqMsg div div:nth-child(2)'),btn=document.createElement('button');btn.type='button';btn.textContent='보기';btn.style.cssText='margin-top:10px;padding:10px 18px;font:700 18px system-ui;border-radius:10px;border:1px solid #888;background:#f4f4f4';
  btn.onclick=()=>{box.textContent='매장 코드: '+c.site+'\n비밀번호: '+(c.pass||'(없음)');setTimeout(()=>{if(box.isConnected)box.textContent='매장 코드: '+c.site+'\n비밀번호: ●●●●●●'},10000)};box.after(btn)}
+document.getElementById('cmNow').onclick=()=>{CM.sync('button');setTimeout(CM.ui,300)};
+document.getElementById('cmRestore').onclick=async()=>{if(!confirm('클라우드에서 회원 정보와 입실 기록을 받아 이 기기에 없는 것만 더할까요?\n(이미 있는 회원은 바꾸지 않습니다 · 얼굴은 받지 않습니다)'))return;const b=document.getElementById('cmRestore');b.disabled=true;try{const r=await CM.restore();alert('되살렸습니다.\n\n회원 '+r.members+'명 (클라우드 전체 '+r.total+'명) · 입실 중 '+r.open+'명 · 퇴실 기록 '+r.closed+'건\n\n되살린 회원은 얼굴이 없어 휴대폰 번호로 입장합니다. 회원 목록에서 [얼굴 추가 등록]을 하거나 백업 파일로 얼굴을 넣어 주세요.')}catch(e){alert('되살리기 실패: '+e.message)}finally{b.disabled=false;CM.ui()}};
+setInterval(()=>CM.ui(),10000);
 HQ.init({app:'checkin',label:'인식기',kind:'C',ver:VERSION,idle:()=>document.getElementById('settingsPage')?.hidden!==false&&!busy,hwid:()=>HQ_DEV_ID,backup:()=>{if(!db)throw Error('회원 저장소가 아직 열리지 않음');return tbBuild()},moveExtra:async()=>{for(let i=0;i<60&&!db;i++)await new Promise(r=>setTimeout(r,500));if(!db)throw Error('회원 저장소가 아직 열리지 않음');return tbBuild()},restore:hqTbRestore,
  info:()=>({storeName:(()=>{try{const mc=JSON.parse(localStorage.getItem('q24Mcfg')||'null'),site=String(Remote.config().site||'').trim();return mc&&String(mc.site||'').trim()===site?String(mc.name||'').trim():''}catch{return ''}})(),bat:BAT.level,charging:BAT.charging,members:members.length,withHq:members.filter(m=>m.hq).length,inNow:Object.keys(visits?.open||{}).length,site:(()=>{try{return Remote.config().site}catch{return ''}})()}),
  handles:['reload','update','getLog','getInfo','message','lock','unlock','ownerPwReset','setConfig'],
