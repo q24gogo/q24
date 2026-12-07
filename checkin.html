@@ -457,6 +457,7 @@ main{grid-template-columns:minmax(0,1fr) minmax(360px,1.25fr)}
    <p class="hint" style="margin-top:0">회원(얼굴 데이터 포함)·입실 기록·회원 웹 계정·설정(원격 연결 포함)을 파일 하나로 저장합니다. 기기를 바꾸거나 앱 주소가 바뀌었을 때 [백업 불러오기]로 그대로 옮길 수 있습니다. <b>매장 비밀번호와 회원 정보가 들어 있으니 파일을 남에게 보내지 마세요.</b></p>
    <div class="row" style="margin:0"><button id="tbExport" type="button" class="primary">💾 백업 파일 저장</button><button id="tbImport" type="button">📂 백업 불러오기</button><input type="file" id="tbFile" accept=".json,application/json" hidden></div>
    <p class="hint" id="tbLast" style="margin-bottom:0"></p>
+   <p class="hint" style="margin-bottom:0">🔒 본사 연결이 켜져 있으면 본사 PC가 하루 한 번 이 백업을 받아 보관합니다. 받기 전에 <b>매장 비밀번호로 잠가서</b> 보내므로 본사는 열어 볼 수 없고, 같은 매장 코드·비밀번호를 넣은 인식기에만 다시 들어갑니다. (본사에서 받은 잠금 백업 파일도 [백업 불러오기]로 넣을 수 있습니다)</p>
   </section>
   <section class="card"><h2>입장 화면 버튼 위치</h2>
    <div class="row"><label for="padB" style="font-weight:500">아래 여백</label><button id="padDown" type="button">▼ 5px 아래로</button><b id="padVal" style="min-width:64px;text-align:center;font-size:20px">15px</b><button id="padUp" type="button">▲ 5px 위로</button><button id="padReset" type="button">기본값</button></div>
@@ -757,7 +758,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.49',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.50',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -1014,6 +1015,7 @@ const tbKeys=()=>Object.keys(localStorage).filter(k=>!/^q24Admin|^cue24\.|^q24Bo
 function tbLastShow(){const t=+store.get(TB_LAST)||0;$('tbLast').textContent=t?'마지막 백업: '+new Date(t).toLocaleString('ko-KR')+' · 회원 '+members.length+'명':'⚠ 아직 이 기기에서 백업한 적이 없습니다 · 회원 '+members.length+'명'}
 /* 본사가 보낸 인식기 백업 넣기: 빈 인식기에만 (있으면 [덮어쓰기]일 때만) · 이 기기의 연결 설정(매장 코드·비밀번호·본사 연결)은 그대로 둠 */
 async function hqTbRestore(o,{force}={}){
+ try{o=await tbOpen(o)}catch(e){return{ok:false,msg:e.message}}
  if(o?.type!=='q24-checkin-backup'||!Array.isArray(o.members))return{ok:false,msg:'인식기 백업 파일이 아닙니다'};
  if(!db)return{ok:false,msg:'회원 저장소가 열리지 않았습니다'};
  if(members.length&&!force)return{ok:false,msg:'이 인식기에 이미 회원 '+members.length+'명이 있어 넣지 않았습니다 (덮어쓰기로 다시 보내세요)'};
@@ -1024,6 +1026,21 @@ async function hqTbRestore(o,{force}={}){
  toast('본사에서 받은 백업을 넣었습니다 · 회원 '+o.members.length+'명 · 곧 다시 엽니다',5000);
  return{ok:true,reload:true,msg:'회원 '+o.members.length+'명 · 입실 중 '+(o.counts?.open??0)+'명 넣음 (인식기 다시 열림)'};
 }
+/* 5단계: 본사 PC 자동 보관용 '잠금 백업' — 전체 백업(얼굴 포함)을 매장 비밀번호로 암호화 · 본사는 열어 볼 수 없음
+ · 같은 매장 코드·비밀번호를 넣은 인식기만 열 수 있음 (kid = 매장 비밀번호 열쇠 표시 · 장부 보관과 같은 값) */
+const SEALED='q24-checkin-sealed';
+async function tbKid(){const c=Remote.config();const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('q24ledger:'+String(c.site||'').trim()+':'+String(c.pass||'').trim()));return [...new Uint8Array(h)].slice(0,6).map(b=>b.toString(16).padStart(2,'0')).join('')}
+async function tbSealed(){
+ const c=Remote.config();if(!String(c.site||'').trim()||!String(c.pass||'').trim())throw Error('매장 코드·비밀번호(원격 연결)가 없어 잠글 수 없습니다');
+ const o=tbBuild();
+ return{type:SEALED,v:1,appVer:VERSION,at:o.at,atText:o.atText,site:o.site,kid:await tbKid(),counts:{...o.counts,faces:members.filter(m=>(m.descriptors||[]).length).length},d:await Remote._seal(o)};
+}
+async function tbOpen(o){   // 잠금 백업 → 일반 백업
+ if(o?.type!==SEALED)return o;
+ const c=Remote.config();if(String(o.site||'')!==String(c.site||'').trim())throw Error('다른 매장('+(o.site||'?')+')의 백업입니다 · 이 인식기는 '+(c.site||'매장 코드 없음'));
+ if(o.kid&&o.kid!==await tbKid())throw Error('이 인식기의 매장 비밀번호가 백업 때와 달라 열 수 없습니다 (백업 때 쓰던 매장 비밀번호를 원격 연결에 넣은 뒤 다시)');
+ let x;try{x=await Remote._unseal(o.d)}catch{throw Error('백업을 열 수 없습니다 (매장 비밀번호 확인)')}
+ if(x?.type!=='q24-checkin-backup')throw Error('잠금 백업 안의 자료가 올바르지 않습니다');return x}
 function tbBuild(){
  const ls={};for(const k of tbKeys())ls[k]=localStorage.getItem(k);
  let site='';try{site=JSON.parse(localStorage.getItem(REMOTE_KEY)||'{}').site||''}catch{}
@@ -1038,7 +1055,7 @@ $('tbExport').onclick=()=>{
 };
 $('tbImport').onclick=()=>$('tbFile').click();
 $('tbFile').onchange=async()=>{const f=$('tbFile').files[0];$('tbFile').value='';if(!f)return;
- try{const o=JSON.parse(await f.text());if(o.type!=='q24-checkin-backup'||!Array.isArray(o.members))throw Error('Q24 인식기 백업 파일이 아닙니다');
+ try{const o=await tbOpen(JSON.parse(await f.text()));if(o.type!=='q24-checkin-backup'||!Array.isArray(o.members))throw Error('Q24 인식기 백업 파일이 아닙니다');
   if(!db)throw Error('회원 저장소가 열리지 않았습니다');
   const have=new Set(members.map(m=>m.id)),dup=o.members.filter(m=>have.has(m.id)).length;
   if(!confirm('인식기 백업: 매장 코드 '+(o.site||'?')+' · '+(o.atText||'')+'\n회원 '+o.members.length+'명'+(dup?' (이 기기에 같은 회원 코드 '+dup+'명 → 백업 내용으로 덮어씀)':'')+'\n\n회원을 불러올까요?'))return;
@@ -3050,7 +3067,7 @@ function hqShowStorePw(){const c=Remote.config();document.getElementById('hqMsg'
 document.getElementById('cmNow').onclick=()=>{CM.sync('button');setTimeout(CM.ui,300)};
 document.getElementById('cmRestore').onclick=async()=>{if(!confirm('클라우드에서 회원 정보와 입실 기록을 받아 이 기기에 없는 것만 더할까요?\n(이미 있는 회원은 바꾸지 않습니다 · 얼굴은 받지 않습니다)'))return;const b=document.getElementById('cmRestore');b.disabled=true;try{const r=await CM.restore();alert('되살렸습니다.\n\n회원 '+r.members+'명 (클라우드 전체 '+r.total+'명) · 입실 중 '+r.open+'명 · 퇴실 기록 '+r.closed+'건\n\n되살린 회원은 얼굴이 없어 휴대폰 번호로 입장합니다. 회원 목록에서 [얼굴 추가 등록]을 하거나 백업 파일로 얼굴을 넣어 주세요.')}catch(e){alert('되살리기 실패: '+e.message)}finally{b.disabled=false;CM.ui()}};
 setInterval(()=>CM.ui(),10000);
-HQ.init({app:'checkin',label:'인식기',kind:'C',ver:VERSION,idle:()=>document.getElementById('settingsPage')?.hidden!==false&&!busy,hwid:()=>HQ_DEV_ID,backup:()=>{if(!db)throw Error('회원 저장소가 아직 열리지 않음');return tbBuild()},moveExtra:async()=>{for(let i=0;i<60&&!db;i++)await new Promise(r=>setTimeout(r,500));if(!db)throw Error('회원 저장소가 아직 열리지 않음');return tbBuild()},restore:hqTbRestore,
+HQ.init({app:'checkin',label:'인식기',kind:'C',ver:VERSION,idle:()=>document.getElementById('settingsPage')?.hidden!==false&&!busy,hwid:()=>HQ_DEV_ID,backup:()=>{if(!db)throw Error('회원 저장소가 아직 열리지 않음');return tbSealed()},moveExtra:async()=>{for(let i=0;i<60&&!db;i++)await new Promise(r=>setTimeout(r,500));if(!db)throw Error('회원 저장소가 아직 열리지 않음');return tbBuild()},restore:hqTbRestore,
  info:()=>({storeName:(()=>{try{const mc=JSON.parse(localStorage.getItem('q24Mcfg')||'null'),site=String(Remote.config().site||'').trim();return mc&&String(mc.site||'').trim()===site?String(mc.name||'').trim():''}catch{return ''}})(),bat:BAT.level,charging:BAT.charging,members:members.length,withHq:members.filter(m=>m.hq).length,inNow:Object.keys(visits?.open||{}).length,site:(()=>{try{return Remote.config().site}catch{return ''}})()}),
  handles:['reload','update','getLog','getInfo','message','lock','unlock','ownerPwReset','setConfig'],
  onCmd:async c=>{
