@@ -720,7 +720,7 @@ a.autoLink{color:#1f6fe0;text-decoration:underline;word-break:break-all;font-wei
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const ADMIN_VERSION='2.48';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const ADMIN_VERSION='2.49';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -1034,7 +1034,7 @@ function renderTablet(){
  const ok=tabletStatus?.online!==false&&age<150000;
  setDot('tabDot','tabText',ok?'on':'err',ok?'인식기 연결됨':'인식기 끊김','마지막 신호 '+hhmm(seen));
  const devs=Object.entries(tabDevs).filter(([k,v])=>Date.now()-(v.at||0)<180000);
- const insts=Object.values(tabInst).filter(v=>Date.now()-(v.at||0)<180000);   // 같은 기기라도 화면(탭·옛 주소)이 둘이면 입실현황이 번갈아 바뀜
+ const insts=Object.values(tabInst).filter(v=>Date.now()-(v.at||0)<180000&&!/github\.io$/.test(v.host||''));   // 옛 주소(github.io)는 이사 끝 · 세지 않음   // 같은 기기라도 화면(탭·옛 주소)이 둘이면 입실현황이 번갈아 바뀜
  if(insts.length>1&&devs.length<2){clearTimeout(dotPend.tabDot?.t);d.className='dot err';$('tabText').textContent='⚠ 인식기 화면 '+insts.length+'개가 같은 매장 코드로 켜져 있음 ('+insts.map(v=>(v.host||'?')+' v'+(v.ver||'?')).join(', ')+') · 입실현황이 번갈아 바뀝니다 · 1개만 켜 두세요';return}
  if(devs.length>1){clearTimeout(dotPend.tabDot?.t);d.className='dot err';$('tabText').textContent='⚠ 인식기 '+devs.length+'대가 같은 매장 코드로 켜져 있음 ('+devs.map(([k,v])=>k+' v'+v.ver).join(', ')+') · 1대만 켜 두세요'}
 }
@@ -1368,7 +1368,7 @@ function renderIn(){
   const pend=pending[v.key],dn=doneOf(v.id),p=payOf(v.key),fee=feeNow(v),owed=owedOpen(v);
   const top=el('div',{className:'vtop'},el('span',{className:'vname',textContent:DN(v)}),nickBadge(v),pend?null:el('button',{type:'button',className:'detBtn',textContent:'세부',onclick:()=>openDetail(v.id,v)}));
   if(v.isNew)top.append(badge('신규','b-new'));if(v.outReq)top.append(badge('퇴실 '+hhmm(v.outReq)+' · 정산 대기','b-out'));if(v.via==='회원 웹')top.append(badge('웹 입실','b-web'));top.append(...memberBadges(v.id,v));
-  const meta=el('div',{className:'vmeta'},'입실 ',el('b',{textContent:(ymd(v.inAt)!==today()?md(ymd(v.inAt))+' ':'')+hhmm(v.inAt)}),' · 이용 ',el('b',{className:'live',textContent:dur(useMs(v))}),' · 요금 ',el('b',{textContent:num(fee)}),
+  const meta=el('div',{className:'vmeta'},'입실 ',el('b',{textContent:(ymd(v.inAt)!==today()?md(ymd(v.inAt))+' ':'')+hhmm(v.inAt)}),' · 이용 ',el('b',{className:'live',textContent:dur(useMs(v))}),el('br'),'요금 ',el('b',{textContent:num(fee)}),
    p?.coupon?el('span',{className:'paidOk',textContent:' · 🎟 쿠폰'}):owed?el('span',{className:'owed',textContent:' · 남은 '+num(owed)}):el('span',{className:'paidOk',textContent:' · ✔ 입금 완료'}));
   {const lv=meta.querySelector('.live');lv.dataset.in=v.inAt;lv.dataset.away=n0(v.away);if(v.outReq)lv.dataset.end=v.outReq}
   if(useMs(v)>12*3600e3)top.append(badge('⚠ '+(ymd(v.inAt)!==today()?md(ymd(v.inAt))+' 입실':'12시간 넘음')+' · 퇴실 처리 필요','b-out'));
