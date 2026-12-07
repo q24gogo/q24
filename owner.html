@@ -720,7 +720,7 @@ a.autoLink{color:#1f6fe0;text-decoration:underline;word-break:break-all;font-wei
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const ADMIN_VERSION='2.47';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const ADMIN_VERSION='2.48';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -909,7 +909,7 @@ async function connect(){
  c.on('error',e=>{if(my===gen)conn('err','오류: '+(e?.message||e))});
  c.on('message',async(topic,buf)=>{
   if(my!==gen)return;const text=dec.decode(buf);if(!text)return;const sub=topic.slice(base.length+1);
-  if(sub==='status'){try{tabletStatus=JSON.parse(text);if(tabletStatus?.online&&tabletStatus.at)tabDevs[tabletStatus.dev||'구버전']={at:tabletStatus.at,ver:tabletStatus.ver}}catch{}renderTablet();return}
+  if(sub==='status'){try{tabletStatus=JSON.parse(text);if(tabletStatus?.online&&tabletStatus.at){tabDevs[tabletStatus.dev||'구버전']={at:tabletStatus.at,ver:tabletStatus.ver};if(tabletStatus.inst)tabInst[tabletStatus.inst]={at:tabletStatus.at,ver:tabletStatus.ver,host:tabletStatus.host||'',dev:tabletStatus.dev||''}}}catch{}renderTablet();return}
   let o;try{o=await unseal(text)}catch(e){badMsg(sub,text);return}
   if(sub.startsWith('bk/res/')){bkGot(sub,o);return}
   if(!keyOk){keyOk=true;if(badN)conn('on','연결됨');const pend=badPend;badPend=[];for(const [s0,t0] of pend)badMsg(s0,t0)}   // 키 확인 전에 받은 것도 정리
@@ -940,6 +940,7 @@ function restoreSnap(){
   return true}catch{return false}}
 function onState(o){
  const prev=new Set(state.open.map(v=>v.key)),prevReq=new Set(state.open.filter(v=>v.outReq).map(v=>v.key));
+ if(o.inst)tabInst[o.inst]={...(tabInst[o.inst]||{}),at:o.at||Date.now(),ver:o.ver,host:o.host||''};
  state={open:o.open||[],closed:o.closed||[],at:o.at||Date.now(),memberCount:o.memberCount};
  {let ch=false;for(const v of state.open){const p=L.pays[v.key];if(p&&!p.void&&p.open===false){const r=n0(p.unpaidRecv);Object.assign(p,{open:true,at:0,unpaid:0,unpaidRecv:0,unpaidPaid:0,cash:n0(p.cash)+r,updatedAt:Date.now()});ch=true}}if(ch){saveLedger();clearTimeout(ledgerTimer);ledgerTimer=setTimeout(pubLedger,1200)}}   // 재입실
  ingestClosed(state.closed);
@@ -1033,9 +1034,11 @@ function renderTablet(){
  const ok=tabletStatus?.online!==false&&age<150000;
  setDot('tabDot','tabText',ok?'on':'err',ok?'인식기 연결됨':'인식기 끊김','마지막 신호 '+hhmm(seen));
  const devs=Object.entries(tabDevs).filter(([k,v])=>Date.now()-(v.at||0)<180000);
+ const insts=Object.values(tabInst).filter(v=>Date.now()-(v.at||0)<180000);   // 같은 기기라도 화면(탭·옛 주소)이 둘이면 입실현황이 번갈아 바뀜
+ if(insts.length>1&&devs.length<2){clearTimeout(dotPend.tabDot?.t);d.className='dot err';$('tabText').textContent='⚠ 인식기 화면 '+insts.length+'개가 같은 매장 코드로 켜져 있음 ('+insts.map(v=>(v.host||'?')+' v'+(v.ver||'?')).join(', ')+') · 입실현황이 번갈아 바뀝니다 · 1개만 켜 두세요';return}
  if(devs.length>1){clearTimeout(dotPend.tabDot?.t);d.className='dot err';$('tabText').textContent='⚠ 인식기 '+devs.length+'대가 같은 매장 코드로 켜져 있음 ('+devs.map(([k,v])=>k+' v'+v.ver).join(', ')+') · 1대만 켜 두세요'}
 }
-const tabDevs={};setInterval(()=>{try{renderTablet()}catch{}},60000);
+const tabDevs={},tabInst={};setInterval(()=>{try{renderTablet()}catch{}},60000);
 const cmdWait={};
 /* 명령을 보내고 인식기 응답(ack)을 기다림 · 시간 초과면 null */
 async function cmdAsk(cmd,ms=15000){const cid=await sendCmd(cmd);if(!cid)return null;return await new Promise(ok=>{const t=setTimeout(()=>{delete cmdWait[cid];ok(null)},ms);cmdWait[cid]=e=>{clearTimeout(t);ok(e)}})}
@@ -1365,9 +1368,10 @@ function renderIn(){
   const pend=pending[v.key],dn=doneOf(v.id),p=payOf(v.key),fee=feeNow(v),owed=owedOpen(v);
   const top=el('div',{className:'vtop'},el('span',{className:'vname',textContent:DN(v)}),nickBadge(v),pend?null:el('button',{type:'button',className:'detBtn',textContent:'세부',onclick:()=>openDetail(v.id,v)}));
   if(v.isNew)top.append(badge('신규','b-new'));if(v.outReq)top.append(badge('퇴실 '+hhmm(v.outReq)+' · 정산 대기','b-out'));if(v.via==='회원 웹')top.append(badge('웹 입실','b-web'));top.append(...memberBadges(v.id,v));
-  const meta=el('div',{className:'vmeta'},'입실 ',el('b',{textContent:hhmm(v.inAt)}),' · 이용 ',el('b',{className:'live',textContent:dur(Date.now()-v.inAt)}),' · 요금 ',el('b',{textContent:num(fee)}),
+  const meta=el('div',{className:'vmeta'},'입실 ',el('b',{textContent:(ymd(v.inAt)!==today()?md(ymd(v.inAt))+' ':'')+hhmm(v.inAt)}),' · 이용 ',el('b',{className:'live',textContent:dur(useMs(v))}),' · 요금 ',el('b',{textContent:num(fee)}),
    p?.coupon?el('span',{className:'paidOk',textContent:' · 🎟 쿠폰'}):owed?el('span',{className:'owed',textContent:' · 남은 '+num(owed)}):el('span',{className:'paidOk',textContent:' · ✔ 입금 완료'}));
-  meta.querySelector('.live').dataset.in=v.inAt;
+  {const lv=meta.querySelector('.live');lv.dataset.in=v.inAt;lv.dataset.away=n0(v.away);if(v.outReq)lv.dataset.end=v.outReq}
+  if(useMs(v)>12*3600e3)top.append(badge('⚠ '+(ymd(v.inAt)!==today()?md(ymd(v.inAt))+' 입실':'12시간 넘음')+' · 퇴실 처리 필요','b-out'));
   const act=el('div',{className:'vact'});
   if(pend)act.append(el('span',{className:'hint',textContent:'처리 중… (인식기 응답 대기)'}));
   else act.append(whereChip(v),el('div',{className:'vbtns'},
@@ -1532,7 +1536,9 @@ function renderLog(){renderMe();
  if(!logs.length)tl.append(el('tr',{},el('td',{className:'empty',textContent:'이 창을 연 뒤의 이벤트가 여기에 표시됩니다.'})));
  for(const l of logs)tl.append(el('tr',{},td(new Date(l.at).toLocaleTimeString('ko-KR'),'num'),td(l.text),td(l.who),td(l.extra)));
 }
-function tickLive(){for(const s of document.querySelectorAll('.live[data-in]'))s.textContent=dur(Date.now()-Number(s.dataset.in));renderTablet()}
+/* 이용 시간 = 입실 ~ (퇴실 요청 시각 또는 지금) − 재입실 때 나가 있던 시간 · 요금 계산(feeAuto)과 같은 기준 */
+const useMs=v=>Math.max(0,(v.outReq||Date.now())-v.inAt-n0(v.away));
+function tickLive(){for(const s of document.querySelectorAll('.live[data-in]'))s.textContent=dur(useMs({inAt:+s.dataset.in,away:+s.dataset.away||0,outReq:+s.dataset.end||0}));renderTablet()}
 setInterval(tickLive,15000);
 
 /* ---------- 세부보기 ---------- */
