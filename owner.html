@@ -725,7 +725,7 @@ a.autoLink{color:#1f6fe0;text-decoration:underline;word-break:break-all;font-wei
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const ADMIN_VERSION='2.51';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const ADMIN_VERSION='2.52';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -848,11 +848,11 @@ function clApply(m,id,x){
  if(!MAPS.includes(m))return false;
  if(m==='msgs'&&(x.at||0)<Date.now()-60*864e5)return false;   // 60일 지난 회원 앱 알림은 이 폰에서 지운 것 · 되살리지 않음
  const y=L[m][id];if(!y||(x.updatedAt||0)>(y.updatedAt||0)){L[m][id]=x;return true}return false}
-async function clPull(){let got=0,skip=0,after=CL.after||0;
+async function clPull(){let got=0,skip=0,after=CL.after||0;const tab=[];
  for(let i=0;i<100;i++){const r=await HQ.api('ledgerPull',{after,limit:500},20000);if(!r)throw Error('클라우드 응답 없음');if(!r.ok){if(r.code==='bad_op'){clOff=Date.now()+30*60000;throw Error('본사 클라우드 서버를 v2.4로 올려야 합니다')}throw Error(r.msg||'받기 실패')}
-  for(const x of r.recs||[]){if(!(MAPS.includes(x.m)||x.m==='attend'||x.m==='meta'))continue;   // 인식기가 올린 회원·입퇴실 기록은 3-B에서
-   if(x.k&&x.k!==clKid){skip++;continue}let o;try{o=await unseal(x.d)}catch{skip++;continue}if(clApply(x.m,x.id,o))got++}
-  after=r.next||after;CL.after=after;if(!r.more)break}
+  for(const x of r.recs||[]){const isTab=['vis','vdel','mem','mdel'].includes(x.m);if(!(isTab||MAPS.includes(x.m)||x.m==='attend'||x.m==='meta'))continue;
+   if(x.k&&x.k!==clKid){skip++;continue}let o;try{o=await unseal(x.d)}catch{skip++;continue}if(isTab){tab.push([x.m,x.id,o,x.u]);continue}if(clApply(x.m,x.id,o))got++}
+  after=r.next||after;if(tab.length){if(await clApplyTab(tab.splice(0)))got++}CL.after=after;if(!r.more)break}
  CL.skip=skip;return got}
 async function clPush(){
  const full=!CL.pushU,since=(CL.pushU||0)-5000,recs=[];let maxU=CL.pushU||0;const nowT=Date.now();
@@ -871,7 +871,8 @@ async function clSync(why){
  if(!clReady()||Date.now()<clOff)return;if(clBusy){clAgain=true;return}clBusy=true;
  try{
   const kid=await clKidOf();clKid=kid;
-  if(CL.kid!==kid){const first=!CL.kid;CL={kid,after:0,pushU:0,attC:{},first:first?Date.now():CL.first||Date.now()};clSave()}   // 처음이거나 매장 비밀번호가 바뀜 → 다 받고 다 올림
+  if(CL.kid!==kid){const first=!CL.kid;CL={kid,after:0,pushU:0,attC:{},arcV:1,first:first?Date.now():CL.first||Date.now()};clSave()}
+  if(!CL.arcV){CL.after=0;CL.arcV=1;clSave()}   // v2.52: 인식기 기록(이용 기록·회원)을 처음부터 받기   // 처음이거나 매장 비밀번호가 바뀜 → 다 받고 다 올림
   const got=await clPull();
   if(got){saveLedger();evaluateCoupons();render();clearTimeout(ledgerTimer);ledgerTimer=setTimeout(pubLedger,1200)}   // 다른 폰이 고친 것 → 인식기·현황판에도 (MQTT)
   const sent=await clPush();
@@ -884,11 +885,35 @@ function clCount(){let n=0;for(const m of MAPS)n+=Object.keys(L[m]).length;retur
 function clUi(){const e=$('clSt');if(!e)return;
  let t;if(!aesKey)t='매장 연결 후 사용';else if(!clReady())t='본사 연결(클라우드 운영)이 켜져 있으면 장부가 클라우드에 자동 보관됩니다. 지금은 이 폰과 MQTT로만 보관합니다.';
  else if(Date.now()<clOff)t='⚠ '+clErr;
- else t=(clErr?'⚠ '+clErr+' · ':'')+(CL.at?'✅ 마지막 맞춤 '+hhmm(CL.at)+' · ':'맞추는 중… · ')+'장부 기록 '+clCount().toLocaleString()+'건'+(CL.skip?' · 다른 비밀번호로 올라간 기록 '+CL.skip+'건 건너뜀':'');
+ else t=(clErr?'⚠ '+clErr+' · ':'')+(CL.at?'✅ 마지막 맞춤 '+hhmm(CL.at)+' · ':'맞추는 중… · ')+'장부 기록 '+clCount().toLocaleString()+'건 · 이용 기록 보관함 '+ARC.size.toLocaleString()+'건'+(rosterFromCloud?' · 회원 명단은 클라우드 사본 (인식기 꺼짐)':'')+(CL.skip?' · 다른 비밀번호로 올라간 기록 '+CL.skip+'건 건너뜀':'');
  e.textContent=t;$('clNow').disabled=!clReady()||clBusy}
 setInterval(()=>{if(!document.hidden)clSync('timer')},5*60000);
 setInterval(()=>{if(!document.hidden&&(!CL.at||clErr)&&!clBusy)clSync('retry')},30000);   // 본사 연결이 늦게 잡히거나 실패했으면 30초마다 다시
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)clSoon(2000)});
+
+/* ===== ☁ 이용 기록 보관함 (3-B) · 인식기가 클라우드에 올린 퇴실 기록을 이 폰 IndexedDB에 (최근 400일) =====
+ · 이 폰 localStorage의 이용 기록(hist)은 120일까지라, 12개월 통계·오래된 기록은 여기서 채움
+ · 새 폰이거나 인식기가 꺼져 있어도 클라우드에서 이용 기록·회원 명단을 받음 */
+const ARC=new Map(),ARC_DAYS=400,CLMEM_K='q24AdminCloudMem@'+SITE;
+let arcDb=null;
+function arcOpen(){return arcDb||(arcDb=new Promise((ok,no)=>{const r=indexedDB.open('q24OwnerArc@'+SITE,1);r.onupgradeneeded=()=>r.result.createObjectStore('vis',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}))}
+async function arcTx(mode,fn){const d=await arcOpen();return new Promise((ok,no)=>{const tx=d.transaction('vis',mode),st=tx.objectStore('vis');let out;const r=fn(st);if(r)r.onsuccess=()=>{out=r.result};tx.oncomplete=()=>ok(out);tx.onerror=()=>no(tx.error)})}
+async function arcLoad(){try{const lim=Date.now()-ARC_DAYS*864e5,all=await arcTx('readonly',st=>st.getAll())||[],old=[];for(const v of all){if((v.outAt||0)<lim)old.push(v.key);else ARC.set(v.key,v)}if(old.length)arcTx('readwrite',st=>{for(const k of old)st.delete(k)}).catch(()=>{});if(ARC.size)render()}catch(e){console.warn('arc',e)}}
+let clMem=(()=>{try{return JSON.parse(localStorage.getItem(CLMEM_K))||{}}catch{return {}}})();
+function clMemList(){return Object.values(clMem).filter(m=>m&&!m._del).map(m=>({...m,nick:DN(m)||m.nick||m.name}))}
+/* 클라우드에서 받은 인식기 기록 (vis·vdel·mem·mdel) 반영 · 바뀐 게 있으면 true */
+async function clApplyTab(list){
+ if(!list.length)return false;const lim=Date.now()-120*864e5,alim=Date.now()-ARC_DAYS*864e5,put=[],del=[];let hch=false,mch=false,ach=false;
+ for(const [m,id,x,u] of list){
+  if(m==='vis'){if(!x||!x.outAt||!x.key)continue;if(x.outAt>=alim){put.push(x);ARC.set(x.key,x)}if(x.outAt>=lim&&!hist[x.key]){hist[x.key]=x;hch=true;if(recordAttend(x))ach=true}}
+  else if(m==='vdel'){del.push(id);ARC.delete(id);if(hist[id]){delete hist[id];hch=true}}
+  else if(m==='mem'){const c=clMem[id];if(!c||(c._u||0)<=u){clMem[id]={...x,_u:u};mch=true}}
+  else if(m==='mdel'){const c=clMem[id];if(c&&(c._u||0)<=u){c._del=1;c._u=u;mch=true}}}
+ if(put.length||del.length)arcTx('readwrite',st=>{for(const v of put)st.put(v);for(const k of del)st.delete(k)}).catch(e=>console.warn('arc put',e));
+ if(hch)saveHist();if(ach){saveLedger();evaluateCoupons()}
+ if(mch){try{localStorage.setItem(CLMEM_K,JSON.stringify(clMem))}catch{}if(!roster.length){const l=clMemList();if(l.length){roster=l;rosterFromCloud=true}}}
+ return hch||mch||ach||put.length>0}
+let rosterFromCloud=false;
 const live=o=>Object.values(o).filter(x=>x&&!x.void);
 function monthlyOf(id){const m=L.monthly[id];return m&&!m.void?m:null}
 function isMonthly(id){return !!monthlyOf(id)?.active}
@@ -964,7 +989,7 @@ async function connect(){
  conn('warn','연결 중');
  try{await loadLib();await deriveKey();base='q24/v1/'+(await sha256hex('q24:'+cfg.site.trim())).slice(0,20)}catch(e){conn('err',e.message);setTimeout(()=>{if(my===gen)connect()},30000);return}
  if(my!==gen)return;
- if(!restoreSnap()){state={open:[],closed:[],at:0};roster=[];tabletStatus=null}firstState=true;decryptWarned=false;ledgerSeen=false;render();
+ if(!restoreSnap()){state={open:[],closed:[],at:0};roster=clMemList();rosterFromCloud=roster.length>0;tabletStatus=null}firstState=true;decryptWarned=false;ledgerSeen=false;render();
  const c=mqtt.connect(cfg.broker,{clientId:'q24adm_'+Math.random().toString(16).slice(2,10),clean:true,keepalive:30,reconnectPeriod:5000,connectTimeout:15000});
  client=c;
  c.on('connect',()=>{if(my!==gen)return;online=true;conn('on',aesKey?'연결됨':'연결됨 (⚠ 암호화 없음)');siteLbl();
@@ -980,7 +1005,7 @@ async function connect(){
   if(sub.startsWith('bk/res/')){bkGot(sub,o);return}
   if(!keyOk){keyOk=true;if(badN)conn('on','연결됨');const pend=badPend;badPend=[];for(const [s0,t0] of pend)badMsg(s0,t0)}   // 키 확인 전에 받은 것도 정리
   if(sub==='state'){onState(o);saveSnap()}
-  else if(sub==='members'){roster=o.list||[];saveSnap();render();try{const u=hqUpGet();let ch=0;for(const m of roster)if(m.hq&&u[m.id]){delete u[m.id];ch=1}if(ch)localStorage.setItem(HQUP_KEY,JSON.stringify(u));hqNoHqUi()}catch{}if($('dlgForce').open)renderForce();if(detRe)reDetail()}
+  else if(sub==='members'){roster=o.list||[];rosterFromCloud=false;saveSnap();render();try{const u=hqUpGet();let ch=0;for(const m of roster)if(m.hq&&u[m.id]){delete u[m.id];ch=1}if(ch)localStorage.setItem(HQUP_KEY,JSON.stringify(u));hqNoHqUi()}catch{}if($('dlgForce').open)renderForce();if(detRe)reDetail()}
   else if(sub==='move'){if(o?.type==='move'&&o.from===SITE&&o.to&&o.to!==SITE)moveSite(o.to,true)}
   else if(sub==='event')onEvent(o);
   else if(sub==='board'){onBoard(o&&o.type==='board'?o:null);saveSnap()}
@@ -1001,7 +1026,7 @@ const SNAP_KEY='q24AdminSnap@'+SITE;let snapT=0;
 function saveSnap(){clearTimeout(snapT);snapT=setTimeout(()=>{try{localStorage.setItem(SNAP_KEY,JSON.stringify({at:Date.now(),state:{...state,closed:[]},roster,tabletStatus,board}))}catch{}},1500)}
 function restoreSnap(){
  try{const o=JSON.parse(localStorage.getItem(SNAP_KEY));if(!o||Date.now()-o.at>12*3600e3)return false;
-  state=o.state||{open:[],closed:[],at:0};state.closed=[];roster=o.roster||[];tabletStatus=o.tabletStatus||null;board=o.board||null;
+  state=o.state||{open:[],closed:[],at:0};state.closed=[];roster=o.roster&&o.roster.length?o.roster:clMemList();rosterFromCloud=!(o.roster&&o.roster.length)&&roster.length>0;tabletStatus=o.tabletStatus||null;board=o.board||null;
   const d=JSON.parse(localStorage.getItem('q24AdminDots@'+SITE)||'{}');for(const [id,tid] of [['connDot','connText'],['tabDot','tabText'],['ntDot','ntText']])if(d[id]){$(id).className=d[id][0];$(tid).textContent=d[id][1]}
   return true}catch{return false}}
 function onState(o){
@@ -1122,7 +1147,7 @@ async function sendCmd(cmd){
  들어온 돈(현금 흐름) = 받은 날 기준: 이용 입금 + 미수 입금 + 월회비 입금 + 선불 충전 (따로 표시) */
 function visitRecords(){
  const out=new Map(),openKeys=new Set(state.open.map(v=>v.key));
- for(const v of Object.values(hist))out.set(v.key,{key:v.key,id:v.id,name:v.name,inAt:v.inAt,outAt:v.outAt,fee:n0(v.amount),pre:0,mon:0,cash:n0(v.amount),recv:0,left:n0(v.unpaid),coupon:false,monthly:v.method==='월회원',method:v.method||'',memo:v.memo||'',v});
+ for(const v of [...ARC.values(),...Object.values(hist)])out.set(v.key,{key:v.key,id:v.id,name:v.name,inAt:v.inAt,outAt:v.outAt,fee:n0(v.amount),pre:0,mon:0,cash:n0(v.amount),recv:0,left:n0(v.unpaid),coupon:false,monthly:v.method==='월회원',method:v.method||'',memo:v.memo||'',v});   // 보관함(클라우드 · 400일) 다음에 이 폰 기록(120일)이 덮음
  for(const p of live(L.pays)){if(p.settle||openKeys.has(p.key))continue;const r=out.get(p.key)||{key:p.key,id:p.memberId,name:p.name,inAt:p.inAt,outAt:p.at,memo:p.memo||''};
   const left=p.open?(p.coupon?0:Math.max(0,n0(p.fee)-gotOf(p))):unpaidLeft(p);   // 이용 중으로 남았지만 인식기에서 이미 퇴실된 기록
   Object.assign(r,{kind:p.kind||'',fee:n0(p.fee),pre:n0(p.prepaid),mon:n0(p.monUse),cash:n0(p.cash),recv:n0(p.unpaidRecv),left,coupon:!!p.coupon,monthly:!!p.monthly,method:p.method||r.method||'',memo:p.memo||r.memo||'',p});
@@ -2372,7 +2397,8 @@ $('suShare').onclick=async()=>{const u=$('suLink').textContent;try{if(navigator.
 $('cSetupQr').onclick=()=>{if(!base){toast('매장에 연결된 뒤 열 수 있습니다.');return}openSetup()};
 if(loggedIn())restoreSnap();   // 마지막 화면을 먼저 보여 줌
 evaluateCoupons();render();
-setTimeout(()=>clSync('start'),6000);
+setTimeout(()=>clSync('start'),6000);arcLoad();
+if(!roster.length){const l=clMemList();if(l.length){roster=l;rosterFromCloud=true}}
 if(loggedIn()){connect();if(localStorage.getItem('q24AdminShowSetup')===SITE){localStorage.removeItem('q24AdminShowSetup');setTimeout(()=>{toast('새 매장을 만들었습니다! 인식기·현황판에 매장 코드·비밀번호를 넣어 주세요.',6000);openSetup()},1500)}}else showStart();
 tickLive();setTimeout(opSync,4000);
 /* 자동 업데이트: GitHub에 올린 관리자 파일 버전이 바뀌면 (창이 열려 있지 않을 때) 새로 불러오기 */

@@ -429,7 +429,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:14px 0 0;padding
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const BOARD_VERSION='2.29',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const BOARD_VERSION='2.30',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const DEF_TICKER='Q24 당구장에 오신 것을 환영합니다.',OLD_TICKERS=['가브리엘 당구장에 오신 것을 환영합니다. 본 당구장은 정액제 당구장으로 4시간에 1만원, 그 이상은 1만 5천원입니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.','가브리엘 당구장에 오신 것을 환영합니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.'];
 /* 기본 배치 (매장 그림 기준, 배치 영역의 % 좌표) */
@@ -993,7 +993,7 @@ async function connect(){
   if(!keyOk){keyOk=true;conn('on','연결됨');const pend=badPend;badPend=[];for(const [s0,t0] of pend)badMsg(s0,t0)}
   if(sub==='move'){if(o?.type==='move'&&o.to&&o.from===String(cfg.site||'').trim()&&o.to!==o.from){toast('업주 웹에서 매장 코드를 '+o.to+'(으)로 바꿨습니다 · 따라 바꾸고 다시 엽니다',5000);setTimeout(()=>{cfg.site=o.to;saveCfg();try{if(/^Q24-\d{4}$/.test(o.to))HQ.save({store:o.to})}catch{}setTimeout(()=>location.reload(),800)},1500)}return}
   if(sub==='state'){const first=!state.at;state={open:o.open||[],at:o.at||Date.now()};BK.state=o;render();if(first)pubBoard();bkTick()}
-  else if(sub==='ledger'){const g0=JSON.stringify(BK.ledger?.grp||{});BK.ledger=o;bkTick();if(JSON.stringify(o?.grp||{})!==g0&&!editing)render()}else if(sub==='members'){BK.members=o?.list||null}else if(sub==='mcfg'){BK.mcfg=o}
+  else if(sub==='ledger'){const g0=JSON.stringify(BK.ledger?.grp||{});BK.ledger=o;try{typeof BCL!=='undefined'&&BCL.reapply()}catch{}bkTick();if(JSON.stringify(o?.grp||{})!==g0&&!editing)render()}else if(sub==='members'){BK.members=o?.list||null}else if(sub==='mcfg'){BK.mcfg=o}
   else if(sub==='bk/req'){bkReq(o);return}
   else if(sub==='boardcfg')onCfg(o);
   else if(sub==='board'&&o&&o.dev!==DEVICE&&(o.at||0)>(A.at||0)){A=normA(o);try{localStorage.setItem(ASG_KEY,JSON.stringify(A))}catch{}render();syncLights()}
@@ -1124,6 +1124,34 @@ setInterval(()=>{if(!document.querySelector('dialog[open]')&&!editing)render()},
 })();
 
 applyFs();tickClock();gate();connect();keepAwake();requestAnimationFrame(setupTicker);
+
+/* ===== ☁ 장부를 클라우드에서도 받기 (3-B · 본사 클라우드 v2.4 · 본사 연결이 켜진 현황판) =====
+ · 업주 웹이 올린 장부 기록을 바뀐 것만 받아 BK.ledger 에 합침 → MQTT 보존 장부가 사라져도 회원 구분(정액·팀)·날짜별 백업이 이어짐 */
+const BCL=(()=>{
+ const LK='q24BoardCloudLedger',LM=['monthly','fees','prepaid','coupons','pays','abase','msgs','cpx','nack','vtrash','grp'];
+ let LC=(()=>{try{return JSON.parse(localStorage.getItem(LK))||{}}catch{return {}}})();LC.recs=LC.recs||{};
+ let busy=false,err='',off=0;
+ async function kidOf(){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('q24ledger:'+String(cfg.site||'').trim()+':'+String(cfg.pass||'').trim()));return [...new Uint8Array(h)].slice(0,6).map(b=>b.toString(16).padStart(2,'0')).join('')}
+ function ready(){try{if(cfg.demo||!aesKey||typeof HQ==='undefined'||!HQ.api)return false;const st=HQ.state();return !!(st.configured&&st.cloud&&st.api!==false&&st.store===String(cfg.site||'').trim())}catch{return false}}
+ function merge(list){if(!list.length)return false;let L=BK.ledger;if(!L)L=BK.ledger={v:1,cpSince:'',attend:{}};let ch=false;
+  for(const [m,id,x] of list){if(!x)continue;
+   if(m==='attend'){const s=L.attend||(L.attend={}),d=s[id]||(s[id]={});for(const t of (Array.isArray(x.d)?x.d:[]))if(!d[t]){d[t]=1;ch=true}continue}
+   if(m==='meta'){if(id==='cpSince'&&x.v&&(!L.cpSince||String(x.v)<String(L.cpSince))){L.cpSince=String(x.v);ch=true}continue}
+   if(!LM.includes(m))continue;const o=L[m]||(L[m]={}),y=o[id];if(!y||(x.updatedAt||0)>(y.updatedAt||0)){o[id]=x;ch=true}}
+  return ch}
+ function reapply(){const g0=JSON.stringify(BK.ledger?.grp||{});if(merge(Object.values(LC.recs))){bkTick();if(JSON.stringify(BK.ledger?.grp||{})!==g0&&!editing)render()}}
+ async function sync(){
+  if(!ready()||Date.now()<off||busy)return;busy=true;
+  try{const kid=await kidOf();if(LC.kid!==kid)LC={kid,after:0,recs:{}};let after=LC.after||0,got=[];
+   for(let i=0;i<100;i++){const r=await HQ.api('ledgerPull',{after,limit:500},20000);if(!r)throw Error('클라우드 응답 없음');if(!r.ok){if(r.code==='bad_op')off=Date.now()+30*60000;throw Error(r.msg||'받기 실패')}
+    for(const x of r.recs||[]){if(!(LM.includes(x.m)||x.m==='attend'||x.m==='meta')||(x.k&&x.k!==kid))continue;let o;try{o=await unseal(x.d)}catch{continue}LC.recs[x.m+'|'+x.id]=[x.m,x.id,o];got.push([x.m,x.id,o])}
+    after=r.next||after;if(!r.more)break}
+   LC.after=after;LC.at=Date.now();err='';try{localStorage.setItem(LK,JSON.stringify(LC))}catch(e){console.warn('board cloud ledger save',e)}
+   if(got.length){const g0=JSON.stringify(BK.ledger?.grp||{});if(merge(got)){bkTick();if(JSON.stringify(BK.ledger?.grp||{})!==g0&&!editing)render()}}}
+  catch(e){err=e.message||String(e);console.warn('board cloud ledger',e)}finally{busy=false}}
+ setTimeout(()=>{if(Object.keys(LC.recs).length&&!BK.ledger)reapply();sync()},9000);setInterval(sync,5*60000);setInterval(()=>{if(!LC.at||err)sync()},60000);
+ return{sync,reapply,state:()=>({ready:ready(),err,at:LC.at,n:Object.keys(LC.recs).length})};
+})();
 </script>
 <script>
 'use strict';
@@ -1350,7 +1378,7 @@ const HQ=(()=>{
     cb(r.ok?(r.cloud?'✅ 본사(클라우드) 연결 완료 · 본사 PC가 꺼져 있어도 됩니다':'✅ 본사 연결 완료 · 본사 PC 응답 확인 (본사 v'+r.ver+')'):'⚠ 서버에는 연결됐지만 '+(r.msg||r.code),!r.ok);return}
    if(i===12)cb('연결 중… (폰 인터넷이 느리면 30초쯤 걸릴 수 있습니다)',false)}
   cb('⚠ 본사 서버에 연결하지 못했습니다. 인터넷(와이파이·데이터)을 확인한 뒤 다시 [저장하고 연결]을 눌러 주세요.',true)}
- return{init,save,config,state,req,start,stop,beat,configured,linkReady,pushErr,showMsg,devName,verify,_seal:o=>seal(o),_unseal:s=>unseal(s)};
+ return{init,save,config,state,req,api:(op,p,ms)=>apiReq(op,p||{},ms||15000),start,stop,beat,configured,linkReady,pushErr,showMsg,devName,verify,_seal:o=>seal(o),_unseal:s=>unseal(s)};
 })();
 
 /* ===== 현황판 ↔ 본사 PC 연결 (v2.11) · 본사 설정을 켜지 않으면 아무 것도 바뀌지 않음 ===== */
