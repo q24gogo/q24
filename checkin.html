@@ -694,7 +694,7 @@ const Remote=(()=>{
   clear();pub('event',{type:'ack',cid:cmd.cid||'',cmd:cmd.type,...res,eid:visitKey()});pushState();
  }
  const DEV_ID=(()=>{let d=localStorage.getItem('q24DevId');if(!d){d=[...crypto.getRandomValues(new Uint8Array(4))].map(b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('q24DevId',d)}return d})();
- function pushStatus(){if(!client||!online)return;try{client.publish(base+'/status',JSON.stringify({online:true,at:Date.now(),ver:VERSION,dev:DEV_ID,inst:INST,host:location.host,bat:BAT.level,chg:BAT.charging}),{qos:1,retain:true})}catch{}}
+ function pushStatus(){if(!client||!online)return;try{client.publish(base+'/status',JSON.stringify({online:true,at:Date.now(),ver:VERSION,dev:DEV_ID,inst:INST,host:location.host,bat:BAT.level,chg:BAT.charging,cl:(()=>{try{const s=window.CM&&CM.state();return !!(s&&s.ready&&s.at&&!s.err)}catch{return false}})()}),{qos:1,retain:true})}catch{}}
  /* 같은 매장 코드로 다른 인식기가 켜져 있으면 경고 (회원 웹·현황판이 엉뚱한 인식기와 섞임) */
  const others={};let dupT=0;
  function seenStatus(text){let o;try{o=JSON.parse(text)}catch{return}if(!o?.online||o.dev===DEV_ID||Date.now()-(o.at||0)>180000)return;others[o.dev||'구버전']={at:o.at,ver:o.ver||'?'};dupUi()}
@@ -756,7 +756,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.47',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.48',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2596,7 +2596,7 @@ const MemberGate=(()=>{
  async function onMsg(sub,text){
   if(sub==='m/req'){queue=queue.then(()=>onReq(text)).catch(()=>{});return}
   if(!text)return;let o;try{o=await Remote._unseal(text)}catch{return}
-  if(sub==='ledger'){ledger=o;try{window.CM?.reapply()}catch(e){console.warn('cm',e)}try{pushPending()}catch(e){console.warn('push',e)}}
+  if(sub==='ledger'){if(o?.lite&&ledger){ledgerCloud(ledgerList(o))}else{ledger=o;try{window.CM?.reapply()}catch(e){console.warn('cm',e)}}try{pushPending()}catch(e){console.warn('push',e)}}
   else if(sub==='board'){const prev=board;board=o&&o.type==='board'?o:null;try{tableFreed(prev,board)}catch(e){console.warn('tw',e)}schedulePub()}
   else if(sub==='mcfg'&&o?.type==='mcfg'){
    if(o.site&&String(o.site).trim()!==siteNow())return;   // 다른 매장용 설정은 무시
@@ -2621,6 +2621,7 @@ const MemberGate=(()=>{
  /* 클라우드 장부 기록 합치기 (업주 웹이 올린 것 · 3-A) · 같은 기록은 나중에 고친 것 · 출석은 합침 · 쿠폰 시작일은 이른 날 */
  const LMAPS=['monthly','fees','prepaid','coupons','pays','abase','msgs','cpx','nack','vtrash','grp'];
  let ledgerT=0;
+ const ledgerList=o=>{const out=[];for(const [k,v] of Object.entries(o||{})){if(k==='attend'){for(const [mid,ds] of Object.entries(v||{}))out.push(['attend',mid,{d:Object.keys(ds||{})}])}else if(k==='cpSince'){if(v)out.push(['meta','cpSince',{v}])}else if(v&&typeof v==='object'&&!Array.isArray(v)){for(const [id,x] of Object.entries(v))out.push([k,id,x])}}return out};
  function ledgerCloud(list){
   if(!ledger)ledger={v:1,cpSince:'',attend:{}};let ch=false;
   for(const [m,id,x] of list){if(!x)continue;
@@ -2629,7 +2630,7 @@ const MemberGate=(()=>{
    if(!LMAPS.includes(m))continue;const o=ledger[m]||(ledger[m]={}),y=o[id];if(!y||(x.updatedAt||0)>(y.updatedAt||0)){o[id]=x;ch=true}}
   if(ch){clearTimeout(ledgerT);ledgerT=setTimeout(()=>{try{pushPending()}catch(e){console.warn('push',e)}schedulePub()},500)}
   return ch}
- return window.MG={onConnect,onMsg,onClosed,uidOf,reset,schedulePub,count,suggCmd,pwReset,ledgerCloud,hasLedger:()=>!!ledger,_handle:handle,_votes:()=>votes,_suggs:()=>suggs};
+ return window.MG={onConnect,onMsg,onClosed,uidOf,reset,schedulePub,count,suggCmd,pwReset,ledgerCloud,hasLedger:()=>!!ledger,_ledger:()=>ledger,_handle:handle,_votes:()=>votes,_suggs:()=>suggs};
 })();
 
 /* ===== ☁ 클라우드 보관 (3-A · 본사 클라우드 서버 v2.4 이상 · 본사 연결이 켜진 인식기만) =====
@@ -2678,7 +2679,7 @@ const CM=window.CM=(()=>{
   try{kid=await kidOf();
    if(S.kid!==kid){S={kid,mem:{},vis:{}};LC={after:0,recs:{}};save();saveL()}   // 처음이거나 매장 비밀번호가 바뀜 → 다 올리고 다 받음
    const got=await pull();if(got.length&&window.MG)MG.ledgerCloud(got);
-   const n=await push();S.at=Date.now();S.sent=(S.sent||0)+n;err='';save()}
+   const n=await push();const first=!S.at;S.at=Date.now();S.sent=(S.sent||0)+n;err='';save();if(first)try{Remote.pushStatus()}catch{}}
   catch(e){err=e.message||String(e);console.warn('cloud mirror',e)}
   finally{busy=false;ui();if(again){again=false;setTimeout(()=>sync('again'),1000)}}}
  function soon(ms){clearTimeout(t);t=setTimeout(()=>sync('soon'),ms||3000)}

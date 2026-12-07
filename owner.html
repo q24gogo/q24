@@ -725,7 +725,7 @@ a.autoLink{color:#1f6fe0;text-decoration:underline;word-break:break-all;font-wei
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const ADMIN_VERSION='2.52';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const ADMIN_VERSION='2.53';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -816,15 +816,16 @@ let L=(()=>{try{const o=JSON.parse(localStorage.getItem(LEDGER_KEY));if(o&&o.v==
 let ledgerTimer=null,ledgerSeen=false;
 function saveLedger(){try{localStorage.setItem(LEDGER_KEY,JSON.stringify(L))}catch(e){toast('저장 공간이 부족합니다: '+e.message,6000)}}
 function touch(){saveLedger();clearTimeout(ledgerTimer);ledgerTimer=setTimeout(pubLedger,1200);render();if(typeof clSoon==='function')clSoon(2500)}
-async function pubLedger(){if(!client||!online)return;try{client.publish(base+'/ledger',await seal({...L,at:Date.now()}),{qos:1,retain:true})}catch(e){console.warn('ledger pub',e)}}
+async function pubLedger(){if(!client||!online)return;try{const lt=typeof ledgerLite==='function'?ledgerLite():null;lastPubLite=!!lt;client.publish(base+'/ledger',await seal({...(lt||L),at:Date.now()}),{qos:1,retain:true})}catch(e){console.warn('ledger pub',e)}}
+let lastPubLite=false;
 function mergeLedger(R){
  let gotNew=false,remoteStale=false;if(!R||R.v!==1)return{gotNew,remoteStale};
  for(const k of MAPS){const a=L[k],b=R[k]||{};
   for(const id in b){const x=b[id];if(!x)continue;const y=a[id];if(!y||(x.updatedAt||0)>(y.updatedAt||0)){a[id]=x;gotNew=true}else if((y.updatedAt||0)>(x.updatedAt||0))remoteStale=true}
-  for(const id in a)if(!b[id]){remoteStale=true}}
+  if(!R.lite)for(const id in a)if(!b[id]){remoteStale=true}}
  const ra=R.attend||{};
  for(const m in ra){const s=L.attend[m]||(L.attend[m]={});for(const d in ra[m])if(!s[d]){s[d]=1;gotNew=true}}
- for(const m in L.attend){const r=ra[m]||{};for(const d in L.attend[m])if(!r[d]){remoteStale=true;break}}
+ if(!R.lite)for(const m in L.attend){const r=ra[m]||{};for(const d in L.attend[m])if(!r[d]){remoteStale=true;break}}
  if(R.cpSince&&R.cpSince<L.cpSince){L.cpSince=R.cpSince;gotNew=true}else if(R.cpSince!==L.cpSince)remoteStale=true;
  return{gotNew,remoteStale};
 }
@@ -876,7 +877,7 @@ async function clSync(why){
   const got=await clPull();
   if(got){saveLedger();evaluateCoupons();render();clearTimeout(ledgerTimer);ledgerTimer=setTimeout(pubLedger,1200)}   // 다른 폰이 고친 것 → 인식기·현황판에도 (MQTT)
   const sent=await clPush();
-  CL.at=Date.now();CL.got=(CL.got||0)+got;CL.sent=(CL.sent||0)+sent;clErr='';clSave()}
+  CL.at=Date.now();CL.got=(CL.got||0)+got;CL.sent=(CL.sent||0)+sent;clErr='';clSave();if(liteOK()&&!lastPubLite){clearTimeout(ledgerTimer);ledgerTimer=setTimeout(pubLedger,1500)}}   // 줄여 보낼 수 있게 되면 보존 장부도 줄인 것으로 바꿈
  catch(e){clErr=e.message||String(e);console.warn('ledger cloud',e)}
  finally{clBusy=false;clUi();if(clAgain){clAgain=false;setTimeout(()=>clSync('again'),800)}}
 }
@@ -885,7 +886,7 @@ function clCount(){let n=0;for(const m of MAPS)n+=Object.keys(L[m]).length;retur
 function clUi(){const e=$('clSt');if(!e)return;
  let t;if(!aesKey)t='매장 연결 후 사용';else if(!clReady())t='본사 연결(클라우드 운영)이 켜져 있으면 장부가 클라우드에 자동 보관됩니다. 지금은 이 폰과 MQTT로만 보관합니다.';
  else if(Date.now()<clOff)t='⚠ '+clErr;
- else t=(clErr?'⚠ '+clErr+' · ':'')+(CL.at?'✅ 마지막 맞춤 '+hhmm(CL.at)+' · ':'맞추는 중… · ')+'장부 기록 '+clCount().toLocaleString()+'건 · 이용 기록 보관함 '+ARC.size.toLocaleString()+'건'+(rosterFromCloud?' · 회원 명단은 클라우드 사본 (인식기 꺼짐)':'')+(CL.skip?' · 다른 비밀번호로 올라간 기록 '+CL.skip+'건 건너뜀':'');
+ else t=(clErr?'⚠ '+clErr+' · ':'')+(CL.at?'✅ 마지막 맞춤 '+hhmm(CL.at)+' · ':'맞추는 중… · ')+'장부 기록 '+clCount().toLocaleString()+'건 · 이용 기록 보관함 '+ARC.size.toLocaleString()+'건'+(rosterFromCloud?' · 회원 명단은 클라우드 사본 (인식기 꺼짐)':'')+' · MQTT 장부: '+(lastPubLite?'최근 3일분 (전체는 클라우드)':liteOK()?'다음부터 최근 3일분':'전체'+(tabletStatus?.cl===true?'':' (인식기 클라우드 보관 확인 전)'))+(CL.skip?' · 다른 비밀번호로 올라간 기록 '+CL.skip+'건 건너뜀':'');
  e.textContent=t;$('clNow').disabled=!clReady()||clBusy}
 setInterval(()=>{if(!document.hidden)clSync('timer')},5*60000);
 setInterval(()=>{if(!document.hidden&&(!CL.at||clErr)&&!clBusy)clSync('retry')},30000);   // 본사 연결이 늦게 잡히거나 실패했으면 30초마다 다시
@@ -914,6 +915,19 @@ async function clApplyTab(list){
  if(mch){try{localStorage.setItem(CLMEM_K,JSON.stringify(clMem))}catch{}if(!roster.length){const l=clMemList();if(l.length){roster=l;rosterFromCloud=true}}}
  return hch||mch||ach||put.length>0}
 let rosterFromCloud=false;
+
+/* ===== MQTT 장부 줄이기 (클라우드가 전체 장부를 가짐) =====
+ · 조건: 이 폰이 클라우드와 맞춰져 있고(15분 안) · 인식기도 클라우드 보관이 켜져 있다고 알려 옴(상태 신호 cl) → 그때만 줄임, 아니면 예전처럼 전체
+ · 보내는 것: 월회원·회원 구분·기존 출석(작은 목록)은 전부 + 나머지는 최근 3일 안에 고친 기록 + 최근 14일 출석
+ · 받는 쪽(인식기·현황판·다른 업주 폰)은 줄인 장부를 '합치기'만 하고 나머지는 클라우드에서 받음 */
+const LITE_ALL=new Set(['monthly','grp','abase']);
+function liteOK(){try{return clReady()&&!!CL.at&&Date.now()-CL.at<15*60000&&!clErr&&tabletStatus?.cl===true&&Date.now()-(tabletStatus.at||0)<10*60000}catch{return false}}
+function ledgerLite(){
+ if(!liteOK())return null;const lim=Date.now()-3*864e5,dl=addDays(today(),-14),o={v:1,lite:true,cpSince:L.cpSince,attend:{}};
+ for(const m of MAPS){const a=L[m]||{},b=o[m]={};for(const id in a){const x=a[id];if(x&&(LITE_ALL.has(m)||(x.updatedAt||0)>=lim))b[id]=x}}
+ for(const mid in L.attend){const s={};for(const d in L.attend[mid])if(d>=dl)s[d]=1;if(Object.keys(s).length)o.attend[mid]=s}
+ return o}
+let liteWarned=false;
 const live=o=>Object.values(o).filter(x=>x&&!x.void);
 function monthlyOf(id){const m=L.monthly[id];return m&&!m.void?m:null}
 function isMonthly(id){return !!monthlyOf(id)?.active}
@@ -1016,7 +1030,7 @@ async function connect(){
    if(o&&o.site&&String(o.site).trim()!==SITE){pubMC();return}   // 다른 매장 설정이 올라와 있으면 이 매장 것으로 덮음
    if(o&&o.type==='mcfg'&&(o.at||0)>(MC.at||0)){MC=o;saveMC();siteLbl();if($('dlgNotice').open)renderComm()}else if((MC.at||0)>(o?.at||0))pubMC();
    if(o&&o.type==='mcfg'&&!o.site)fixLegacyName();}
-  else if(sub==='ledger'){ledgerSeen=true;const r=mergeLedger(o);if(r.gotNew){saveLedger();evaluateCoupons();render();clSoon(3000)}if(r.remoteStale){clearTimeout(ledgerTimer);ledgerTimer=setTimeout(pubLedger,1500)}}
+  else if(sub==='ledger'){ledgerSeen=true;if(o?.lite&&!clReady()&&!liteWarned){liteWarned=true;toast('이 폰은 본사 연결이 꺼져 있어 최근 장부만 받았습니다. 설정 → 🏢 본사 연결을 켜면 전체 장부를 받습니다.',8000)}const r=mergeLedger(o);if(r.gotNew){saveLedger();evaluateCoupons();render();clSoon(3000)}if(r.remoteStale){clearTimeout(ledgerTimer);ledgerTimer=setTimeout(pubLedger,1500)}}
  });
 }
 const tbkWait={};let syncAt=0;async function askSync(){if(!client||!online||Date.now()-syncAt<20000)return;syncAt=Date.now();try{client.publish(base+'/cmd/S'+Date.now().toString(36),await seal({type:'sync',cid:'S'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),by:cfg.by||'관리자',at:Date.now()}),{qos:1})}catch{}}

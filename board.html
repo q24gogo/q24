@@ -429,7 +429,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:14px 0 0;padding
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const BOARD_VERSION='2.30',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const BOARD_VERSION='2.31',GUEST_KEY='q24BoardGuests',LIGHT_KEY='q24BoardLights',CFG_KEY='q24BoardCfg',ASG_KEY='q24BoardAssign',PIN_KEY='q24BoardPin',DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const DEF_TICKER='Q24 당구장에 오신 것을 환영합니다.',OLD_TICKERS=['가브리엘 당구장에 오신 것을 환영합니다. 본 당구장은 정액제 당구장으로 4시간에 1만원, 그 이상은 1만 5천원입니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.','가브리엘 당구장에 오신 것을 환영합니다. 고객 여러분들의 스마트한 경기 환경이 될 수 있도록 최선을 다하고 있습니다. 감사합니다.'];
 /* 기본 배치 (매장 그림 기준, 배치 영역의 % 좌표) */
@@ -993,7 +993,7 @@ async function connect(){
   if(!keyOk){keyOk=true;conn('on','연결됨');const pend=badPend;badPend=[];for(const [s0,t0] of pend)badMsg(s0,t0)}
   if(sub==='move'){if(o?.type==='move'&&o.to&&o.from===String(cfg.site||'').trim()&&o.to!==o.from){toast('업주 웹에서 매장 코드를 '+o.to+'(으)로 바꿨습니다 · 따라 바꾸고 다시 엽니다',5000);setTimeout(()=>{cfg.site=o.to;saveCfg();try{if(/^Q24-\d{4}$/.test(o.to))HQ.save({store:o.to})}catch{}setTimeout(()=>location.reload(),800)},1500)}return}
   if(sub==='state'){const first=!state.at;state={open:o.open||[],at:o.at||Date.now()};BK.state=o;render();if(first)pubBoard();bkTick()}
-  else if(sub==='ledger'){const g0=JSON.stringify(BK.ledger?.grp||{});BK.ledger=o;try{typeof BCL!=='undefined'&&BCL.reapply()}catch{}bkTick();if(JSON.stringify(o?.grp||{})!==g0&&!editing)render()}else if(sub==='members'){BK.members=o?.list||null}else if(sub==='mcfg'){BK.mcfg=o}
+  else if(sub==='ledger'){const g0=JSON.stringify(BK.ledger?.grp||{});if(o?.lite&&BK.ledger&&typeof BCL!=='undefined')BCL.mergeObj(o);else{BK.ledger=o;try{typeof BCL!=='undefined'&&BCL.reapply()}catch{}}bkTick();if(JSON.stringify(o?.grp||{})!==g0&&!editing)render()}else if(sub==='members'){BK.members=o?.list||null}else if(sub==='mcfg'){BK.mcfg=o}
   else if(sub==='bk/req'){bkReq(o);return}
   else if(sub==='boardcfg')onCfg(o);
   else if(sub==='board'&&o&&o.dev!==DEVICE&&(o.at||0)>(A.at||0)){A=normA(o);try{localStorage.setItem(ASG_KEY,JSON.stringify(A))}catch{}render();syncLights()}
@@ -1150,7 +1150,8 @@ const BCL=(()=>{
    if(got.length){const g0=JSON.stringify(BK.ledger?.grp||{});if(merge(got)){bkTick();if(JSON.stringify(BK.ledger?.grp||{})!==g0&&!editing)render()}}}
   catch(e){err=e.message||String(e);console.warn('board cloud ledger',e)}finally{busy=false}}
  setTimeout(()=>{if(Object.keys(LC.recs).length&&!BK.ledger)reapply();sync()},9000);setInterval(sync,5*60000);setInterval(()=>{if(!LC.at||err)sync()},60000);
- return{sync,reapply,state:()=>({ready:ready(),err,at:LC.at,n:Object.keys(LC.recs).length})};
+ const ledgerList=o=>{const out=[];for(const [k,v] of Object.entries(o||{})){if(k==='attend'){for(const [mid,ds] of Object.entries(v||{}))out.push(['attend',mid,{d:Object.keys(ds||{})}])}else if(k==='cpSince'){if(v)out.push(['meta','cpSince',{v}])}else if(v&&typeof v==='object'&&!Array.isArray(v)){for(const [id,x] of Object.entries(v))out.push([k,id,x])}}return out};
+ return{sync,reapply,mergeObj:o=>merge(ledgerList(o)),state:()=>({ready:ready(),err,at:LC.at,n:Object.keys(LC.recs).length})};
 })();
 </script>
 <script>
