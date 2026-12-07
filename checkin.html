@@ -600,7 +600,7 @@ const Remote=(()=>{
  let client=null,aesKey=null,base='',online=false,hb=null,stateTimer=null,memberTimer=null,libP=null,gen=0;
  let done=(()=>{try{return JSON.parse(localStorage.getItem(DONE_KEY))||[]}catch{return []}})();
  const enc=new TextEncoder(),dec=new TextDecoder();
- const b64=u=>btoa(String.fromCharCode(...u)),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+ const b64=u=>{const a=u instanceof Uint8Array?u:new Uint8Array(u);let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
  function ui(state,text){
   const dot=document.getElementById('remoteDot');dot.classList.toggle('on',state==='on');dot.classList.toggle('err',state==='err');
   document.getElementById('remoteDotText').textContent=state==='on'?'원격 연결':state==='err'?'원격 오류':state==='wait'?'연결 중':'원격 끔';
@@ -758,7 +758,7 @@ const Ntfy=(()=>{
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.50',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.51',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
