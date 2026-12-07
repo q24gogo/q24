@@ -210,7 +210,7 @@ dialog{border:1px solid var(--line)}dialog::backdrop{background:rgba(10,20,40,.5
 .fullTop{background:var(--navy);color:#fff}.fullTop button{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.22);color:#fff}
 fieldset{background:#fbfcfe;border:1.5px solid #c9d4e3;border-radius:14px;margin:14px 0 0;padding:6px 14px 14px;min-width:0}
 legend{font-size:15px;color:var(--navy);padding:0 8px}
-.sub{border:1px solid var(--line);border-radius:12px;padding:8px 12px 12px;margin:12px 0 0;background:#fff}.sub>b{display:block;font-size:13.5px;color:var(--navy);margin-bottom:2px}
+.sub{border:1px solid var(--line);border-radius:12px;padding:8px 12px 12px;margin:12px 0 0;background:#fff}.acctBox{border:1px dashed #b9c7da;border-radius:10px;padding:8px 10px 10px;margin:10px 0 2px;background:#f7faff}.acctBox>b{display:block;font-size:13.5px;color:var(--navy)}.sub>b{display:block;font-size:13.5px;color:var(--navy);margin-bottom:2px}
 /* 시작 화면: 남색(덜 어둡게) + 로고 검은 배경 없앰 */
 .startV{background:linear-gradient(180deg,#2a4a80 0%,#1b315a 55%,#14254a 100%)}
 .stLogo{box-shadow:none;border-radius:0;width:200px;height:auto;object-fit:contain}
@@ -514,12 +514,26 @@ a.autoLink{color:#1f6fe0;text-decoration:underline;word-break:break-all;font-wei
   <div class="sub"><b>매장 정보 (회원 웹 매장 목록에 표시)</b>
    <label id="wNameLab">매장 이름<input id="wName" placeholder="예: Q24-가브리엘당구클럽" autocomplete="off" maxlength="30"></label>
    <label id="wAddrLab">주소<input id="wAddr" placeholder="예: 서울 ○○구 ○○로 12, 3층" autocomplete="off"></label>
+   <div class="acctBox"><b>💳 계좌정보 :</b>
+    <label>은행명<input id="wBank" placeholder="예: 국민은행" autocomplete="off" maxlength="20"></label>
+    <label>계좌번호<input id="wAcct" placeholder="예: 123456-01-234567" autocomplete="off" inputmode="numeric" maxlength="30"></label>
+    <label>예금주<input id="wHolder" placeholder="예: 홍길동" autocomplete="off" maxlength="20"></label>
+   </div>
    <label>매장 안내 (요금·이용 방법 등)<textarea id="wInfo" rows="3" placeholder="예: 정액제 5시간 1만원 · 초과 1만 5천원"></textarea></label>
   </div>
   <div class="sub"><b>🕕 영업일 바뀌는 시각 (재입실 기준)</b>
    <label>같은 영업일에 퇴실했다 다시 오면 재입실 (요금·입금 이어서 · 나가 있던 시간 제외)<select id="wCut"><option value="0">자정 0시</option><option value="3">새벽 3시</option><option value="4">새벽 4시</option><option value="5">새벽 5시</option><option value="6">새벽 6시 (기본)</option><option value="7">아침 7시</option><option value="8">아침 8시</option><option value="9">아침 9시</option><option value="10">오전 10시</option></select></label>
   </div>
 
+  <div class="sub"><b>💎 프리미엄 월 구독료</b>
+   <label>월 구독료 (원)<input id="wPrem" inputmode="numeric" placeholder="예: 30,000" autocomplete="off"></label>
+   <p class="hint" style="margin:4px 0 0">회원 웹 [프리미엄] → [프리미엄 가입하기]에 이 금액과 위 계좌정보가 안내됩니다. 가입 요청은 💬 회원소통 → 건의사항으로 들어옵니다.</p>
+  </div>
+  <div class="sub"><b>🎱 테이블 종류 (회원 웹 빈 테이블 알림에 표시)</b>
+   <label>대대 테이블 (번호를 쉼표로)<input id="wTkD" placeholder="예: 1, 2" autocomplete="off"></label>
+   <label>포켓 테이블 (번호를 쉼표로)<input id="wTkP" placeholder="없으면 비워 두기" autocomplete="off"></label>
+   <p class="hint" style="margin:4px 0 0" id="wTkHint">적지 않은 테이블은 <b>중대</b>로 안내됩니다.</p>
+  </div>
   <div class="sub"><b>📍 위치 확인 (GPS)</b>
    <label class="check"><input id="wGeo" type="checkbox"><span>입장할 때 <b>매장 근처인지 확인</b></span></label>
    <div class="two"><label>매장 위도<input id="wLat" inputmode="decimal" placeholder="37.5…"></label><label>매장 경도<input id="wLng" inputmode="decimal" placeholder="127.0…"></label></div>
@@ -706,7 +720,7 @@ a.autoLink{color:#1f6fe0;text-decoration:underline;word-break:break-all;font-wei
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const ADMIN_VERSION='2.46';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
+const ADMIN_VERSION='2.47';addEventListener('DOMContentLoaded',()=>{const v=document.getElementById('admVer')||document.querySelector('[id=admVer]');if(v)v.textContent='v'+ADMIN_VERSION});const CFG_KEY='q24AdminRemote';let HIST_KEY='q24AdminHistory',LEDGER_KEY='q24AdminLedger';const DEF_BROKER='wss://broker.emqx.io:8084/mqtt';
 const LIBS=['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
 const enc=new TextEncoder(),dec=new TextDecoder();
 const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -1864,6 +1878,9 @@ function openSettings(){
  opFill();g('cBeep').checked=cfg.beep;g('cBatWarn').checked=cfg.batWarn!==false;
  renderTariffForm();g('fMonth').value=cfg.monthFee?num(cfg.monthFee):'';g('fTime').value=cfg.timeRate?num(cfg.timeRate):'';g('fUnit').value=String(cfg.timeUnit||10);g('cpOn').checked=cfg.cpOn;g('cpDays').value=cfg.cpDays;
  g('wOn').checked=!!MC.webOn;g('wName').value=MC.name&&MC.name!==SITE?MC.name:'';g('wName').placeholder='예: Q24-가브리엘당구클럽 (비우면 '+(SITE||'매장 코드')+')';g('wNameLab').firstChild.textContent='매장 이름 · 코드 '+(SITE||'?');g('wAddrLab').firstChild.textContent='주소 · '+(SITE||'?')+' 매장';g('wAddr').value=MC.addr||'';g('wTier').value=MC.tier==='pro'?'pro':'std';g('wInfo').value=MC.info||'';
+ g('wBank').value=MC.bank?.name||'';g('wAcct').value=MC.bank?.num||'';g('wHolder').value=MC.bank?.holder||'';g('wPrem').value=MC.premFee?num(MC.premFee):'';
+ {const tk=MC.tkind||{},by=k=>Object.keys(tk).filter(n=>tk[n]===k).map(Number).sort((a,b)=>a-b).join(', ');g('wTkD').value=by('대대');g('wTkP').value=by('포켓');
+  const lay=(board?.layout||[]).slice().sort((a,b)=>a-b);g('wTkHint').innerHTML='적지 않은 테이블은 <b>중대</b>로 안내됩니다.'+(lay.length?' · 현황판 테이블: '+lay.join(', ')+'번':'')}
  g('wCut').value=String(MC.dayCut??6);
  g('wGeo').checked=!!MC.geo?.on;g('wLat').value=MC.geo?.lat??'';g('wLng').value=MC.geo?.lng??'';g('wR').value=MC.geo?.r||1000;g('wDoor').checked=!!MC.door?.on;g('wSecret').value=MC.door?.secret||'';g('wUrl').value=memberUrl();
  try{hqFill()}catch(e){console.error(e)}g('cErr').textContent='';renderSetMenu();setShow(null);if(!g('dlgConn').open)g('dlgConn').showModal();
@@ -1921,11 +1938,13 @@ $('fmConn').onsubmit=e=>{
   toast('매장 코드를 바꿨습니다. 그 매장 설정으로 다시 엽니다…');setTimeout(()=>location.reload(),600);return}   // 매장마다 설정·장부를 따로 씀
  if(prev.broker!==cfg.broker||prev.site!==cfg.site||prev.pass!==cfg.pass||!client)connect();
  const nm={webOn:$('wOn').checked,name:$('wName').value.trim()||SITE,addr:$('wAddr').value.trim(),tier:$('wTier').value,info:$('wInfo').value.trim(),
-  geo:{on:$('wGeo').checked,lat:$('wLat').value.trim(),lng:$('wLng').value.trim(),r:Math.max(30,parseWon($('wR').value)||1000)},door:{on:$('wDoor').checked,secret:$('wSecret').value.trim()}};
+  geo:{on:$('wGeo').checked,lat:$('wLat').value.trim(),lng:$('wLng').value.trim(),r:Math.max(30,parseWon($('wR').value)||1000)},door:{on:$('wDoor').checked,secret:$('wSecret').value.trim()},
+  bank:{name:$('wBank').value.trim(),num:$('wAcct').value.trim(),holder:$('wHolder').value.trim()},premFee:parseWon($('wPrem').value),tkind:(()=>{const o={};for(const [id,k] of [['wTkP','포켓'],['wTkD','대대']])for(const x of $(id).value.split(/[^\d]+/))if(+x>0&&+x<100)o[+x]=k;return o})()};
  {const cut=Number($('wCut').value);if((MC.dayCut??6)!==cut){MC.dayCut=cut;pubMC()}}
- if(JSON.stringify(nm)!==JSON.stringify({webOn:!!MC.webOn,name:MC.name||'',addr:MC.addr||'',tier:MC.tier||'std',info:MC.info||'',geo:MC.geo,door:MC.door})){Object.assign(MC,nm);pubMC()}
+ if(JSON.stringify(nm)!==JSON.stringify({webOn:!!MC.webOn,name:MC.name||'',addr:MC.addr||'',tier:MC.tier||'std',info:MC.info||'',geo:MC.geo,door:MC.door,bank:MC.bank||{name:'',num:'',holder:''},premFee:n0(MC.premFee),tkind:MC.tkind||{}})){Object.assign(MC,nm);pubMC()}
  evaluateCoupons();render();toast('설정을 저장했습니다.');
 };
+$('wPrem').oninput=e=>{const x=parseWon(e.target.value);e.target.value=x?num(x):''};
 $('wHere').onclick=()=>{if(!navigator.geolocation){toast('이 기기는 위치를 알 수 없습니다.');return}navigator.geolocation.getCurrentPosition(p=>{$('wLat').value=p.coords.latitude.toFixed(6);$('wLng').value=p.coords.longitude.toFixed(6);toast('지금 위치를 넣었습니다 (오차 약 '+Math.round(p.coords.accuracy)+'m). 저장을 눌러 주세요.')},e=>toast('위치를 못 가져왔습니다: '+e.message),{enableHighAccuracy:true,timeout:15000})};
 $('wGen').onclick=()=>{$('wSecret').value=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');toast('새 비밀키를 만들었습니다. 저장 후 ESP32 에도 같은 값을 넣어 주세요.',5000)};
 $('wCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('wUrl').value);toast('회원 웹 주소를 복사했습니다.')}catch{$('wUrl').select();toast('주소를 길게 눌러 복사해 주세요.')}};

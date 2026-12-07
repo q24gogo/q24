@@ -743,13 +743,14 @@ const Ntfy=(()=>{
   send(reg?'oReg':'oIn',['@owner'],reg?'🆕 신규 '+vn+'님 등록':'✅ '+vn+'님 입장','입장 시간 '+tm(v.inAt||Date.now())+via)}
  function outRequest(v,src='회원 웹'){if(!v)return;const vn=v.nick||v.name;send('oOut',['@owner'],'👋 '+vn+'님 퇴실 (정산 대기)',src+'에서 퇴실 · 입실 '+tm(v.inAt)+' · 결제 확인 후 퇴실 처리해 주세요')}
  function toMember(id,kind,title,body){if(id)send(kind,[id],title,body)}
- return{notify,outRequest,toMember,sendTo:async()=>false,fill(){},config:()=>({})};
+ function toMembers(ids,kind,title,body){ids=(ids||[]).filter(Boolean);for(let i=0;i<ids.length;i+=30)send(kind,ids.slice(i,i+30),title,body)}
+ return{notify,outRequest,toMember,toMembers,sendTo:async()=>false,fill(){},config:()=>({})};
 })();
 </script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video'),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const VERSION='2.44',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
+const VERSION='2.45',PIPE='v3-align150',VISIT_KEY='q24Visits',PIN_KEY='q24SettingsPin',REMOTE_KEY='q24Remote';
 const LIB='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 /* 표준 영역 · 품질 (얼굴 폭 ÷ 영상 짧은 변) */
@@ -2293,8 +2294,46 @@ const MemberGate=(()=>{
   return livePolls().map(p=>{const s=pollStat(p);if(s.closed&&p.hidden)return null;const mine=votes[p.id]?.v?.[id]||null;
    return{id:p.id,title:p.title,desc:p.desc||'',opts:p.opts||[],multi:!!p.multi,mode:p.mode,until:p.until||'',min:+p.min||0,at:p.at||0,n:s.n,closed:s.closed,why:s.why,closedAt:s.closedAt,mine,counts:s.closed?s.counts:null}}).filter(Boolean).sort((a,b)=>(a.closed-b.closed)||(b.at-a.at)).slice(0,10);
  }
- function suggFor(id){return suggs.filter(x=>x.memberId===id&&!x.del).slice(-20).reverse().map(x=>({id:x.id,at:x.at,done:!!x.done,msgs:x.msgs.map(g=>({f:g.f,t:g.t,at:g.at}))}))}
- function homeOf(m){return{polls:pollsFor(m.id),sugg:suggFor(m.id)}}
+ function suggFor(id){return suggs.filter(x=>x.memberId===id&&!x.del).slice(-20).reverse().map(x=>({id:x.id,at:x.at,done:!!x.done,msgs:x.msgs.map(g=>({f:g.f,t:g.t,at:g.at,read:!!g.read}))}))}
+   /* ===== v2.45 · 테이블 종류 · 빈 테이블 알림 · 입장회원 쏙닥쏙닥 =====
+   · 테이블 종류(중대·대대·포켓): 업주 웹 설정 → mcfg.tkind {번호:종류} · 적지 않은 테이블은 중대
+   · 빈 테이블 알림: 회원이 신청(tableWatch) → 현황판에서 테이블이 비는 순간 한 번 알림(종류 함께) → 신청 끝 (3시간 지나면 자동 끝)
+   · 쏙닥쏙닥: 지금 매장에 입장해 있는 회원끼리만 쓰는 단체방 (1:1 대화 없음) · 퇴장하면 자동으로 빠짐 · 본인이 나가기/다시 들어오기
+     글은 이 인식기에만 · 오늘 영업일 글만 보임 · 24시간 지나면 지움 */
+  const tkOf=no=>{const k=mcfg?.tkind?.[no]??mcfg?.tkind?.[String(no)];return k==='대대'||k==='포켓'?k:'중대'};
+  const TW_K='q24TableWatch',CHAT_K='q24Chat';
+  let tw=(()=>{try{return JSON.parse(store.get(TW_K))||{}}catch{return {}}})();
+  const saveTw=()=>store.set(TW_K,JSON.stringify(tw));
+  function twOf(id){const w=tw[id];if(!w)return null;if((w.until||0)<Date.now()){delete tw[id];saveTw();return null}return{kind:w.kind||'any',until:w.until}}
+  function freeTables(){const s=summary();return s.tables.filter(t=>!t.busy).map(t=>({no:t.no,kind:t.kind}))}
+  function tableFreed(prev,cur){
+   if(!prev||!cur||!Object.keys(tw).length)return;
+   const was=new Set(),lay=new Set((cur.layout&&cur.layout.length?cur.layout:Object.keys(cur.tables||{})).map(Number));
+   for(const [no,t] of Object.entries(prev.tables||{}))if((t.players||[]).length)was.add(Number(no));
+   const freed=[...was].filter(no=>lay.has(no)&&!((cur.tables?.[no]?.players)||[]).length);if(!freed.length)return;
+   const now=Date.now(),name=storeInfo().name||'Q24';let ch=false;
+   for(const [id,w] of Object.entries(tw)){
+    if((w.until||0)<now){delete tw[id];ch=true;continue}
+    const hit=freed.filter(no=>!w.kind||w.kind==='any'||tkOf(no)===w.kind);if(!hit.length)continue;
+    let seated=false;for(const t of Object.values(cur.tables||{}))if((t.players||[]).includes(id))seated=true;if(seated)continue;
+    Ntfy.toMember(id,'turn','🟢 빈 테이블 알림 · '+name,hit.map(no=>no+'번('+tkOf(no)+')').join(', ')+' 테이블이 비었습니다. 지금 이용할 수 있어요.');
+    delete tw[id];ch=true}
+   if(ch)saveTw();
+  }
+  let chat=(()=>{try{const o=JSON.parse(store.get(CHAT_K));if(o&&Array.isArray(o.msgs))return{msgs:o.msgs,left:o.left||{}}}catch{}return{msgs:[],left:{}}})();
+  const saveChat=()=>{const lim=Date.now()-24*3600e3;chat.msgs=chat.msgs.filter(x=>x.at>lim).slice(-300);for(const k in chat.left)if(!Object.values(visits.open).some(v=>v.key===k))delete chat.left[k];store.set(CHAT_K,JSON.stringify(chat))};
+  const here=id=>{const v=visits.open[id];return !!v&&!v.outReq};
+  const inRoom=id=>{if(!here(id))return false;const v=visits.open[id],l=chat.left[v.key];return !(l&&l>(v.reAt||v.inAt||0))};   // 나간 뒤 퇴장했다 다시 입장하면 자동으로 다시 들어감
+  const roomIds=()=>Object.keys(visits.open).filter(inRoom).sort((a,b)=>visits.open[a].inAt-visits.open[b].inAt);
+  const todayMsgs=()=>{const d=bizDay(Date.now());return chat.msgs.filter(x=>bizDay(x.at)===d)};
+  function chatSum(m){const ms=todayMsgs(),l=ms[ms.length-1];return{here:here(m.id),in:inRoom(m.id),n:roomIds().length,last:l&&inRoom(m.id)?l.at:0,lastMine:!!l&&l.mid===m.id}}
+  function chatView(m){
+   const ok=inRoom(m.id);
+   return{ok:true,room:{here:here(m.id),in:ok,left:here(m.id)&&!ok,names:roomIds().map(dispOf),me:dispOf(m.id)},
+    msgs:ok?todayMsgs().slice(-150).map(x=>({id:x.id,at:x.at,who:x.who,t:x.t,mine:x.mid===m.id})):[]};
+  }
+  const chatPushAt={};let chatRate={};
+ function homeOf(m){return{polls:pollsFor(m.id),sugg:suggFor(m.id),chat:chatSum(m)}}
  function notifyMember(){}   /* 건의 답변 알림은 업주 웹이 클라우드로 바로 보냄 */
  /* 업주 웹 → 건의 회신 · 완료 */
  function suggCmd(cmd){
@@ -2317,12 +2356,12 @@ const MemberGate=(()=>{
   const m=members.find(x=>x.id===u.memberId);if(!m)return null;const H=handiOf(m),v=visits.open[m.id],mo=monthlyOf(m.id);
   return{uid:u.uid,mid:m.id,code:m.hq||'',storeNo:(()=>{try{return HQ.configured()?HQ.config().store:''}catch{return ''}})(),name:dn(m),nick:dn(m),phone:m.phone||'',test:!!u.test,defPw:!!u.defPw,disp:dispOf(m.id),game:m.game||'',h3:H.h3??'',h4:H.h4??'',monthly:mo?{end:mo.end||'',bal:monBalOf(m.id)}:null,msgs:msgsOf(m.id),prepaid:balanceOf(m.id),coupons:couponsOf(m.id),
    attend:attendOf(m.id),visit:v?{inAt:v.inAt,rest:!!v.rest,restAt:v.restAt||0,outReq:v.outReq||0}:null,where:whereOf(m.id),team:board?.eff?.[m.id]||board?.types?.[m.id]||'p',push:u.topic||'',
-   avg:null,win:null,since:m.createdAt||0};   // 에버리지·승률: 점수판 연동 후 채움
+   avg:null,win:null,since:m.createdAt||0,tw:twOf(m.id)};   // 에버리지·승률: 점수판 연동 후 채움
  }
  /* ----- 공개 정보 (닉네임만) ----- */
  function summary(){
   const nos=(board?.layout&&board.layout.length?board.layout:Object.keys(board?.tables||{}).map(Number)).slice().sort((a,b)=>a-b);
-  const tables=nos.map(no=>{const t=board?.tables?.[no],ps=t?.players||[];return{no,busy:ps.length>0,since:ps.length?t.since||0:0,team:t?.type||'p',practice:!!t?.practice,names:ps.map(dispOf)}});
+  const tables=nos.map(no=>{const t=board?.tables?.[no],ps=t?.players||[];return{no,kind:tkOf(no),busy:ps.length>0,since:ps.length?t.since||0:0,team:t?.type||'p',practice:!!t?.practice,names:ps.map(dispOf)}});
   const used=new Set();for(const t of Object.values(board?.tables||{}))for(const id of t.players||[])used.add(id);
   const groups=(board?.groups||[]).map(g=>{for(const id of g.members||[])used.add(id);return{type:g.type||'p',names:(g.members||[]).map(dispOf)}});
   const ids=Object.keys(visits.open);
@@ -2330,7 +2369,7 @@ const MemberGate=(()=>{
   return{tables,groups,room:roomIds.length,roomNames:roomIds.sort((a,b)=>visits.open[a].inAt-visits.open[b].inAt).map(dispOf),inCount:ids.length,live:!!board,at:Date.now()};
  }
  const ownCfg=()=>!!mcfg&&String(mcfg.site||'').trim()===siteNow();   // 이 매장용으로 표시된 설정만 이름·주소·위치에 씀
- function storeInfo(){const own=ownCfg();return{id:storeId(),name:(own&&String(mcfg.name||'').trim())||siteNow()||'Q24 당구장',addr:own?mcfg.addr||'':'',tier:mcfg?.tier==='pro'?'pro':'std',info:mcfg?.info||'',geo:mcfg?.geo?.on!==false,door:!!mcfg?.door?.on,push:(Ntfy.config().server||'https://ntfy.sh').replace(/\/+$/,''),noticeTopic:noticeTopic()}}
+ function storeInfo(){const own=ownCfg();return{id:storeId(),name:(own&&String(mcfg.name||'').trim())||siteNow()||'Q24 당구장',addr:own?mcfg.addr||'':'',tier:mcfg?.tier==='pro'?'pro':'std',info:mcfg?.info||'',geo:mcfg?.geo?.on!==false,door:!!mcfg?.door?.on,bank:own&&mcfg.bank&&(mcfg.bank.name||mcfg.bank.num)?{name:String(mcfg.bank.name||''),num:String(mcfg.bank.num||''),holder:String(mcfg.bank.holder||'')}:null,premFee:own?Math.max(0,num(mcfg.premFee)):0,push:(Ntfy.config().server||'https://ntfy.sh').replace(/\/+$/,''),noticeTopic:noticeTopic()}}
  function activeNotices(){const t=ymdL(Date.now());return(mcfg?.notices||[]).filter(n=>!n.until||n.until>=t).sort((a,b)=>(!!b.pin-!!a.pin)||(b.at||0)-(a.at||0)).slice(0,20)}
  async function publishDir(){
   const {base}=R();if(!base)return;const t='q24/v1/dir/'+storeId();
@@ -2481,7 +2520,30 @@ const MemberGate=(()=>{
     if(tp)Ntfy.sendTo(tp,{title:'Q24 알림 연결 완료',message:(storeInfo().name)+' 알림을 이 기기로 받습니다.',tags:['white_check_mark']});
     return{ok:true,msg:tp?'알림을 켰습니다.':'알림을 껐습니다.',me:me(u)};
    }
-   case 'ptk':{const t=await HQ.ptk(m.id);return t?{ok:true,ptk:t,mid:m.id}:E('이 매장은 아직 본사(클라우드) 연결 전입니다.')}
+   case 'tableWatch':{
+     if(q.on){const k=['중대','대대','포켓'].includes(q.kind)?q.kind:'any';tw[m.id]={kind:k,at:now,until:now+3*3600e3};saveTw();
+      const fr=freeTables().filter(t=>k==='any'||t.kind===k);
+      return{ok:true,msg:fr.length?'지금 빈 테이블이 있습니다: '+fr.map(t=>t.no+'번('+t.kind+')').join(', ')+'\n새로 비는 테이블이 생기면 알림도 드립니다 (3시간 동안 한 번).':'테이블이 비면 알림을 드립니다. (3시간 동안 한 번)',me:me(u)}}
+     delete tw[m.id];saveTw();return{ok:true,msg:'빈 테이블 알림을 껐습니다.',me:me(u)};
+    }
+    case 'chatGet':return chatView(m);
+    case 'chatSend':{
+     if(!here(m.id))return E('매장에 입장해 있을 때만 쏙닥쏙닥에 글을 쓸 수 있습니다.');
+     if(!inRoom(m.id))return E('방에서 나와 있습니다. [다시 들어가기]를 눌러 주세요.');
+     if(u.test)return E('테스트 계정은 글을 쓸 수 없습니다.');
+     const t=String(q.text||'').replace(/\s+$/,'').slice(0,300);if(!t.trim())return E('내용을 적어 주세요.');
+     const r=chatRate[m.id]=(chatRate[m.id]||[]).filter(x=>now-x<10*60000);if(r.length&&now-r[r.length-1]<1500)return E('조금 천천히 보내 주세요.');if(r.length>=40)return E('잠시 후 다시 보내 주세요.');r.push(now);
+     chat.msgs.push({id:'C'+now.toString(36)+Math.random().toString(36).slice(2,5),at:now,mid:m.id,who:dispOf(m.id),t});saveChat();
+     const to=roomIds().filter(id=>id!==m.id&&now-(chatPushAt[id]||0)>10*60000);for(const id of to)chatPushAt[id]=now;
+     if(to.length)Ntfy.toMembers(to,'chat','💬 쏙닥쏙닥 · '+(storeInfo().name||'Q24'),dispOf(m.id)+': '+t.slice(0,80));
+     return chatView(m);
+    }
+    case 'chatLeave':{
+     const vv=visits.open[m.id];if(!vv)return E('매장에 입장해 있지 않습니다.');
+     if(q.on)chat.left[vv.key]=now;else delete chat.left[vv.key];saveChat();
+     return{...chatView(m),msg:q.on?'쏙닥쏙닥에서 나왔습니다.':'쏙닥쏙닥에 다시 들어왔습니다.'};
+    }
+    case 'ptk':{const t=await HQ.ptk(m.id);return t?{ok:true,ptk:t,mid:m.id}:E('이 매장은 아직 본사(클라우드) 연결 전입니다.')}
    case 'pw':{
     if(await pwHash(q.old||'',u.salt)!==u.hash)return E('지금 비밀번호가 맞지 않습니다.');
     if(String(q.pw||'').length<4)return E('새 비밀번호는 4자 이상으로 정해 주세요.');
@@ -2529,7 +2591,7 @@ const MemberGate=(()=>{
   if(sub==='m/req'){queue=queue.then(()=>onReq(text)).catch(()=>{});return}
   if(!text)return;let o;try{o=await Remote._unseal(text)}catch{return}
   if(sub==='ledger'){ledger=o;try{pushPending()}catch(e){console.warn('push',e)}}
-  else if(sub==='board'){board=o&&o.type==='board'?o:null;schedulePub()}
+  else if(sub==='board'){const prev=board;board=o&&o.type==='board'?o:null;try{tableFreed(prev,board)}catch(e){console.warn('tw',e)}schedulePub()}
   else if(sub==='mcfg'&&o?.type==='mcfg'){
    if(o.site&&String(o.site).trim()!==siteNow())return;   // 다른 매장용 설정은 무시
    if(mcfg&&mcfg._site===siteNow()&&(o.at||0)<(mcfg.at||0))return;
